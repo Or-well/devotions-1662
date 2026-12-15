@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type {
   DatapackBundle,
@@ -43,6 +43,15 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
   const [viewYear, setViewYear] = useState(initYear);
   const [viewMonth, setViewMonth] = useState(initMonth);
   const [previewISO, setPreviewISO] = useState(selectedDateISO);
+
+  useEffect(() => {
+    if (open) {
+      const [y, m] = selectedDateISO.split('-').map(Number);
+      setViewYear(y);
+      setViewMonth(m);
+      setPreviewISO(selectedDateISO);
+    }
+  }, [open, selectedDateISO]);
 
   const cells = useMemo(
     () => getMonthCalendarGrid(viewYear, viewMonth, bundle.calendar),

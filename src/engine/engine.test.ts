@@ -202,6 +202,68 @@ describe('Dual Lectionary & Scripture Parser', () => {
     assert.equal(l1662.lesson1, 'Gen 1:1-5');
     assert.equal(l1662.lesson2, 'John 12:20-36');
   });
+
+  it('resolves movable feasts (Ash Wednesday, Good Friday, Holy Week, Ascension) in both 1662 and 1961 lectionaries', () => {
+    const bundle = loadSampleBundle();
+    // 2026 Easter = Apr 5 => Ash Wed = Feb 18, Maundy Thu = Apr 2, Good Fri = Apr 3, Ascension = May 14
+    const ashWed = resolveLiturgicalDay('2026-02-18', 'morning_prayer', bundle.calendar);
+    assert.equal(ashWed.movableDayId, 'ash_wednesday');
+    assert.equal(ashWed.liturgicalDayKey, 'ash_wednesday');
+
+    const maundyThu = resolveLiturgicalDay('2026-04-02', 'morning_prayer', bundle.calendar);
+    assert.equal(maundyThu.movableDayId, 'thursday_before_easter');
+    assert.equal(maundyThu.liturgicalDayKey, 'maundy_thursday');
+
+    const goodFri = resolveLiturgicalDay('2026-04-03', 'morning_prayer', bundle.calendar);
+    assert.equal(goodFri.movableDayId, 'good_friday');
+    assert.equal(goodFri.liturgicalDayKey, 'good_friday');
+
+    const ascension = resolveLiturgicalDay('2026-05-14', 'morning_prayer', bundle.calendar);
+    assert.equal(ascension.movableDayId, 'ascension_day');
+    assert.equal(ascension.liturgicalDayKey, 'ascension_day');
+
+    const civilWithMovables = {
+      ...bundle.civil1662,
+      proper_holy_days: {
+        ...bundle.civil1662.proper_holy_days,
+        good_friday: { morning: { lesson_1: 'Gen 22:1-19', lesson_2: 'John 18:1-40' } },
+        ascension_day: { morning: { lesson_1: 'Dan 7:9-14', lesson_2: 'Luke 24:44-53' } },
+      },
+    };
+    const gfCivil = resolveLessons('2026-04-03', 'morning_prayer', 'civil_1662', goodFri, civilWithMovables, bundle.liturgical1961);
+    assert.equal(gfCivil.lesson1, 'Gen 22:1-19');
+    assert.equal(gfCivil.lesson2, 'John 18:1-40');
+
+    const ascCivil = resolveLessons('2026-05-14', 'morning_prayer', 'civil_1662', ascension, civilWithMovables, bundle.liturgical1961);
+    assert.equal(ascCivil.lesson1, 'Dan 7:9-14');
+    assert.equal(ascCivil.lesson2, 'Luke 24:44-53');
+  });
+
+  it('resolves 1961 Church Year weekday keys (e.g. lent_2_wed, advent_1_wed) with MM-DD fallback', () => {
+    const bundle = loadSampleBundle();
+    // 2026-03-04 is Wednesday in Lent Week 2 (Year II)
+    const lent2Wed = resolveLiturgicalDay('2026-03-04', 'morning_prayer', bundle.calendar);
+    assert.equal(lent2Wed.liturgicalDayKey, 'lent_2_wed');
+    assert.equal(lent2Wed.liturgicalYear1961, 2);
+
+    const lit1961WithWeekday = {
+      ...bundle.liturgical1961,
+      years: {
+        ...bundle.liturgical1961.years,
+        year_2: {
+          ...bundle.liturgical1961.years.year_2,
+          lent_2_wed: {
+            morning: { lesson_1: 'Exod 3:1-15', lesson_2: 'Mark 4:1-20' },
+            evening: { lesson_1: 'Exod 4:1-17', lesson_2: 'Rom 4:1-12' },
+          },
+        },
+      },
+    };
+
+    const resolved = resolveLessons('2026-03-04', 'morning_prayer', 'liturgical_1961', lent2Wed, bundle.civil1662, lit1961WithWeekday);
+    assert.equal(resolved.lesson1, 'Exod 3:1-15');
+    assert.equal(resolved.lesson2, 'Mark 4:1-20');
+  });
 });
 
 describe('Declarative Office Assembler', () => {

@@ -31,7 +31,7 @@ import { FirstRunImport } from './components/FirstRunImport.tsx';
 import { TopBar } from './components/TopBar.tsx';
 import { BilingualBlock } from './components/BilingualBlock.tsx';
 import { ParagraphScripture } from './components/ParagraphScripture.tsx';
-import { PointedText } from './components/PointedText.tsx';
+import { PointedText, stripPointing } from './components/PointedText.tsx';
 import { GlossaryAnnotatedText, GlossaryPopover } from './components/GlossaryPopover.tsx';
 import { OrdoOutlineView } from './components/OrdoOutlineView.tsx';
 import { CalendarDrawer } from './components/drawers/CalendarDrawer.tsx';
@@ -554,9 +554,10 @@ export const App: React.FC = () => {
     if (pointed && prefs.showPointing) {
       return <PointedText text={pointed} showPointing={true} />;
     }
+    const cleanText = pointed ? stripPointing(text) : text;
     return (
       <GlossaryAnnotatedText
-        text={text}
+        text={cleanText}
         glossary={bundle.glossary}
         enabled={prefs.showGlossaryHints}
         onSelectEntry={setActiveGlossary}
@@ -603,25 +604,69 @@ export const App: React.FC = () => {
       );
     }
 
+    // Structured bilingual paragraphs (liturgy.schema.json `prayer.paragraphs`)
+    if (prayer.paragraphs && prayer.paragraphs.length > 0) {
+      const enParas = prayer.paragraphs.map((p) => p.en).filter((s): s is string => Boolean(s));
+      const zhParas = prayer.paragraphs.map((p) => p.zh).filter((s): s is string => Boolean(s));
+      const enNode =
+        enParas.length > 0 ? (
+          <div className="space-y-2.5">
+            {enParas.map((para, i) => (
+              <p key={i} className="m-0">
+                {renderEnText(para)}
+              </p>
+            ))}
+          </div>
+        ) : null;
+      const zhNode =
+        zhParas.length > 0 ? (
+          <div className="space-y-2.5">
+            {zhParas.map((para, i) => (
+              <p key={i} className="m-0">
+                {para}
+              </p>
+            ))}
+          </div>
+        ) : null;
+
+      return (
+        <BilingualBlock
+          primaryLang={primaryLang}
+          primaryContent={primaryLang === 'zh' ? zhNode : enNode}
+          secondaryContent={primaryLang === 'zh' ? enNode : zhNode}
+          anchorId={`${slot.slotId}:0:1`}
+        />
+      );
+    }
+
     // Pointed canticle lines or standard prayer body (with optional zh_variant)
     const zhBody = slot.zhVariantPrayer?.body?.zh ?? prayer.body?.zh ?? null;
-    const enNode = prayer.pointed_en ? (
-      <div className="space-y-2">
-        {prayer.pointed_en.map((line, i) => (
-          <p key={i} className="m-0">
-            {renderEnText(line, line)}
-          </p>
-        ))}
-      </div>
-    ) : prayer.body?.en ? (
-      <div className="space-y-2.5">
-        {prayer.body.en.split('\n').map((para, i) => (
-          <p key={i} className="m-0">
-            {renderEnText(para)}
-          </p>
-        ))}
-      </div>
-    ) : null;
+    const enNode =
+      prayer.pointed_en && prefs.showPointing ? (
+        <div className="space-y-2">
+          {prayer.pointed_en.map((line, i) => (
+            <p key={i} className="m-0">
+              {renderEnText(line, line)}
+            </p>
+          ))}
+        </div>
+      ) : prayer.body?.en ? (
+        <div className="space-y-2.5">
+          {prayer.body.en.split('\n').map((para, i) => (
+            <p key={i} className="m-0">
+              {renderEnText(para)}
+            </p>
+          ))}
+        </div>
+      ) : prayer.pointed_en ? (
+        <div className="space-y-2">
+          {prayer.pointed_en.map((line, i) => (
+            <p key={i} className="m-0">
+              {renderEnText(line, line)}
+            </p>
+          ))}
+        </div>
+      ) : null;
 
     const zhNode = zhBody ? (
       <div className="space-y-2.5">
@@ -715,7 +760,7 @@ export const App: React.FC = () => {
 
               return (
                 <section
-                  key={slot.slotId}
+                  key={`${dateISO}:${office}:${slot.slotId}`}
                   data-slot-id={slot.slotId}
                   data-anchor={`${slot.slotId}:0:0`}
                   className="scroll-mt-16"

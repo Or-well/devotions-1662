@@ -268,6 +268,8 @@ export interface LiturgicalDayInfo {
   sundayId: string | null;
   holyDayId: string | null;
   holyDayRank: 'principal' | 'red_letter' | 'black_letter' | null;
+  movableDayId?: string | null;
+  liturgicalDayKey?: string;
   transferredFrom?: string | null;
   collectOfTheDay: string;
   seasonalCollects: string[];

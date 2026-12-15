@@ -5,7 +5,7 @@ interface PointedTextProps {
   showPointing: boolean;
 }
 
-interface PointedChunk {
+export interface PointedChunk {
   kind: 'text' | 'prev_bound' | 'next_bound' | 'section';
   value: string;
   mark?: string;
@@ -16,7 +16,7 @@ interface PointedChunk {
  *   - |, ||, •, *, § bind with white-space: nowrap to the PRECEDING word
  *   - 3 (three-syllable pickup) binds with white-space: nowrap to the FOLLOWING word
  */
-function parsePointingChunks(raw: string): PointedChunk[] {
+export function parsePointingChunks(raw: string): PointedChunk[] {
   const words = raw.split(/\s+/).filter(Boolean);
   const chunks: PointedChunk[] = [];
   const prevMarks = new Set(['|', '||', '•', '*']);
@@ -72,7 +72,7 @@ function parsePointingChunks(raw: string): PointedChunk[] {
   return chunks;
 }
 
-function stripPointing(raw: string): string {
+export function stripPointing(raw: string): string {
   return raw
     .replace(/(?:^|\s)(?:\|\||\||•|\*|§|3)(?=\s|$)/g, ' ')
     .replace(/\s+/g, ' ')
