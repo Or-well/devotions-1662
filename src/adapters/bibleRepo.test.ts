@@ -1,16 +1,43 @@
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fetchScripturePassage, type RawVerseRow, type VerseFetcher } from './bibleRepo.ts';
 import type { DatapackManifest, VersificationConfig } from '../types/datapack.ts';
+
+let tempFixtureRoot: string | null = null;
+
+function ensureFixtureDir(): string {
+  const localDir = path.resolve(process.cwd(), 'my-local-datapack/normalized');
+  if (fs.existsSync(path.join(localDir, 'manifest.json'))) {
+    return localDir;
+  }
+  if (!tempFixtureRoot) {
+    tempFixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'devotions1662-repo-'));
+    const outDir = path.join(tempFixtureRoot, 'normalized');
+    execFileSync('python3', ['tools/generate_sample_datapack.py', '--out', outDir], {
+      cwd: process.cwd(),
+      stdio: 'pipe',
+    });
+  }
+  return path.join(tempFixtureRoot, 'normalized');
+}
+
+after(() => {
+  if (tempFixtureRoot) {
+    fs.rmSync(tempFixtureRoot, { recursive: true, force: true });
+    tempFixtureRoot = null;
+  }
+});
 
 function buildInMemoryFetcher(): {
   manifest: DatapackManifest;
   versification: VersificationConfig;
   fetcher: VerseFetcher;
 } {
-  const root = path.resolve(process.cwd(), 'my-local-datapack/normalized');
+  const root = ensureFixtureDir();
   const manifest: DatapackManifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf-8'));
   const versification: VersificationConfig = JSON.parse(fs.readFileSync(path.join(root, 'versification.json'), 'utf-8'));
 

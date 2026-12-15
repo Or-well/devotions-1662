@@ -231,7 +231,13 @@ export const CalendarDrawer: React.FC<CalendarDrawerProps> = ({
             </div>
             <div>
               {primaryLang === 'zh' ? '诗篇：' : 'Psalms: '}
-              {previewInfo.psalms.join(', ')}
+              {previewInfo.psalmSelections
+                .map((s) =>
+                  s.startVerse != null && s.endVerse != null
+                    ? `${s.number}:${s.startVerse}-${s.endVerse}`
+                    : String(s.number),
+                )
+                .join(', ')}
             </div>
             {(previewLessons.lesson1 || previewLessons.lesson2) && (
               <div>

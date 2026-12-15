@@ -195,32 +195,84 @@ ATHANASIAN_FEASTS: Set[str] = {
     "trinity_sunday",
 }
 
-FIXED_HOLY_DAYS_DEFAULT: Dict[Tuple[int, int], Tuple[str, str, bool]] = {
-    (1, 1): ("circumcision", "white", False),
-    (1, 6): ("epiphany", "white", True),
-    (1, 25): ("conversion_of_st_paul", "white", False),
-    (2, 2): ("purification", "white", True),
-    (2, 24): ("st_matthias", "red", True),
-    (3, 25): ("annunciation", "white", True),
-    (4, 25): ("st_mark", "red", False),
-    (5, 1): ("st_philip_and_st_james", "red", False),
-    (6, 11): ("st_barnabas", "red", False),
-    (6, 24): ("st_john_baptist", "white", True),
-    (6, 29): ("st_peter", "red", True),
-    (7, 25): ("st_james", "red", True),
-    (8, 24): ("st_bartholomew", "red", True),
-    (9, 21): ("st_matthew", "red", True),
-    (9, 29): ("st_michael", "white", False),
-    (10, 18): ("st_luke", "red", False),
-    (10, 28): ("st_simon_and_st_jude", "red", True),
-    (11, 1): ("all_saints", "white", True),
-    (11, 30): ("st_andrew", "red", True),
-    (12, 21): ("st_thomas", "red", True),
-    (12, 25): ("christmas", "white", True),
-    (12, 26): ("st_stephen", "red", False),
-    (12, 27): ("st_john_evangelist", "white", False),
-    (12, 28): ("holy_innocents", "red", False),
+PSALM_119_DIVISIONS: Dict[Tuple[int, str], Tuple[int, int]] = {
+    (24, "evening"): (1, 32),
+    (25, "morning"): (33, 72),
+    (25, "evening"): (73, 104),
+    (26, "morning"): (105, 144),
+    (26, "evening"): (145, 176),
 }
+
+# Tuple: (id, color, has_eve, on_clash)
+FIXED_HOLY_DAYS_DEFAULT: Dict[Tuple[int, int], Tuple[str, str, bool, str]] = {
+    (1, 1): ("circumcision", "white", False, "commemorate"),
+    (1, 6): ("epiphany", "white", True, "supersede"),
+    (1, 25): ("conversion_of_st_paul", "white", False, "commemorate"),
+    (2, 2): ("purification", "white", True, "commemorate"),
+    (2, 24): ("st_matthias", "red", True, "commemorate"),
+    (3, 25): ("annunciation", "white", True, "transfer"),
+    (4, 25): ("st_mark", "red", False, "commemorate"),
+    (5, 1): ("st_philip_and_st_james", "red", False, "commemorate"),
+    (6, 11): ("st_barnabas", "red", False, "commemorate"),
+    (6, 24): ("st_john_baptist", "white", True, "commemorate"),
+    (6, 29): ("st_peter", "red", True, "commemorate"),
+    (7, 25): ("st_james", "red", True, "commemorate"),
+    (8, 24): ("st_bartholomew", "red", True, "commemorate"),
+    (9, 21): ("st_matthew", "red", True, "commemorate"),
+    (9, 29): ("st_michael", "white", False, "commemorate"),
+    (10, 18): ("st_luke", "red", False, "commemorate"),
+    (10, 28): ("st_simon_and_st_jude", "red", True, "commemorate"),
+    (11, 1): ("all_saints", "white", True, "supersede"),
+    (11, 30): ("st_andrew", "red", True, "commemorate"),
+    (12, 21): ("st_thomas", "red", True, "commemorate"),
+    (12, 25): ("christmas", "white", True, "supersede"),
+    (12, 26): ("st_stephen", "red", False, "commemorate"),
+    (12, 27): ("st_john_evangelist", "white", False, "commemorate"),
+    (12, 28): ("holy_innocents", "red", False, "commemorate"),
+}
+
+
+def build_year_holy_day_schedule(
+    year: int, easter_override: Optional[dt.date] = None
+) -> Dict[Tuple[int, int], Tuple[str, str, bool, str]]:
+    e = easter_override if (easter_override and easter_override.year == year) else compute_easter(year)
+    a_cur = advent_sunday(year)
+    ash = e - dt.timedelta(days=46)
+    palm = e - dt.timedelta(days=7)
+    easter_octave_end = e + dt.timedelta(days=7)
+    asc = e + dt.timedelta(days=39)
+    whit = e + dt.timedelta(days=49)
+    trin = e + dt.timedelta(days=56)
+    dec25 = dt.date(year, 12, 25)
+
+    def is_protected(d: dt.date, self_id: Optional[str] = None) -> bool:
+        if palm <= d <= easter_octave_end:
+            return True
+        if d in (ash, asc, whit, trin, a_cur):
+            return True
+        if d == dec25 and self_id != "christmas":
+            return True
+        return False
+
+    schedule: Dict[Tuple[int, int], Tuple[str, str, bool, str]] = {}
+    to_transfer: List[Tuple[dt.date, Tuple[str, str, bool, str]]] = []
+    for (m, day_num), hd in FIXED_HOLY_DAYS_DEFAULT.items():
+        orig = dt.date(year, m, day_num)
+        if hd[3] == "transfer" and is_protected(orig, hd[0]):
+            to_transfer.append((orig, hd))
+        else:
+            schedule[(m, day_num)] = hd
+
+    for orig, hd in to_transfer:
+        cand = e + dt.timedelta(days=8) if palm <= orig <= easter_octave_end else orig + dt.timedelta(days=1)
+        for _ in range(30):
+            c_key = (cand.month, cand.day)
+            if cand.weekday() != 6 and not is_protected(cand) and c_key not in schedule:
+                schedule[c_key] = hd
+                break
+            cand += dt.timedelta(days=1)
+
+    return schedule
 
 
 def compute_easter(year: int) -> dt.date:
@@ -298,8 +350,9 @@ def resolve_day_liturgy(
         lect_sunday_key: Optional[str] = None
         proper_psalm_key: Optional[str] = None
 
-        # Fixed holy day lookup
-        hd = FIXED_HOLY_DAYS_DEFAULT.get((d.month, d.day))
+        # Fixed & transferred holy day lookup
+        year_sched = build_year_holy_day_schedule(d.year, easter_override if d.year == year else None)
+        hd = year_sched.get((d.month, d.day))
         holy_day_id = hd[0] if hd else None
 
         if d >= a_cur and d < dt.date(d.year, 12, 25):
@@ -469,7 +522,10 @@ def resolve_day_liturgy(
     if office == "evening_prayer":
         tomorrow = date + dt.timedelta(days=1)
         tom_info = classify_base(tomorrow)
-        tom_hd = FIXED_HOLY_DAYS_DEFAULT.get((tomorrow.month, tomorrow.day))
+        tom_sched = build_year_holy_day_schedule(
+            tomorrow.year, easter_override if tomorrow.year == year else None
+        )
+        tom_hd = tom_sched.get((tomorrow.month, tomorrow.day))
         tom_has_eve = bool(tom_hd and tom_hd[2])
         if tom_info["is_sunday"] or tom_has_eve or tom_info["is_ascension"]:
             # First Evensong: Collect shifts to tomorrow's Sunday / Holy Day with Eve

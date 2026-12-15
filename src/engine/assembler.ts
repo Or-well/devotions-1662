@@ -12,8 +12,9 @@ import type {
   OfficeType,
   PrayerEntry,
   PsalmEntry,
+  PsalmSelection,
 } from '../types/datapack.ts';
-import { resolveLiturgicalDay } from './calendar1662.ts';
+import { formatPsalmSelection, resolveLiturgicalDay } from './calendar1662.ts';
 import { lessonContainsLuke1Benedictus, resolveLessons } from './lectionary.ts';
 
 export interface AssembleOptions {
@@ -30,11 +31,18 @@ function getPrayer(bundle: DatapackBundle, id: string): PrayerEntry | undefined 
   return bundle.prayers[id];
 }
 
-function formatPsalmsSummary(psalms: number[]): BilingualString {
-  const list = psalms.join(', ');
+function formatPsalmsSummary(selections: PsalmSelection[]): BilingualString {
+  const enList = selections.map(formatPsalmSelection).join(', ');
+  const zhList = selections
+    .map((s) =>
+      s.startVerse != null && s.endVerse != null
+        ? `${s.number}（${s.startVerse}–${s.endVerse}节）`
+        : String(s.number),
+    )
+    .join('、');
   return {
-    en: `Psalms ${list}`,
-    zh: `诗篇 第 ${list} 篇`,
+    en: `Psalms ${enList}`,
+    zh: `诗篇 第 ${zhList} 篇`,
   };
 }
 
@@ -181,18 +189,43 @@ export function assembleOffice(bundle: DatapackBundle, opts: AssembleOptions): A
 
     if (def.type === 'dynamic_psalter') {
       const psalmNums = effectiveDayInfo.psalms;
-      const psalms: PsalmEntry[] = psalmNums.map((num) => {
-        const entry = bundle.psalter.psalms[String(num)];
-        if (entry) return entry;
+      const selections = effectiveDayInfo.psalmSelections;
+      const psalms: PsalmEntry[] = selections.map((sel) => {
+        const rangeSuffixEn =
+          sel.startVerse != null && sel.endVerse != null ? `:${sel.startVerse}–${sel.endVerse}` : '';
+        const rangeSuffixZh =
+          sel.startVerse != null && sel.endVerse != null
+            ? `（${sel.startVerse}–${sel.endVerse}节）`
+            : '';
+        const entry = bundle.psalter.psalms[String(sel.number)];
+        if (entry) {
+          const verses =
+            sel.startVerse != null && sel.endVerse != null
+              ? entry.verses.filter(
+                  (v) => v.verse >= sel.startVerse! && v.verse <= sel.endVerse!,
+                )
+              : entry.verses;
+          return {
+            ...entry,
+            title: {
+              en: `${entry.title.en ?? `Psalm ${sel.number}`}${rangeSuffixEn}`,
+              zh: `${entry.title.zh ?? `诗篇 第 ${sel.number} 篇`}${rangeSuffixZh}`,
+            },
+            verses,
+          };
+        }
         return {
-          number: num,
-          title: { en: `Psalm ${num}`, zh: `诗篇 第 ${num} 篇` },
+          number: sel.number,
+          title: {
+            en: `Psalm ${sel.number}${rangeSuffixEn}`,
+            zh: `诗篇 第 ${sel.number} 篇${rangeSuffixZh}`,
+          },
           verses: [],
         };
       });
       const subtitle = effectiveDayInfo.isProperPsalms
         ? { en: `Proper Psalms: ${psalmNums.join(', ')}`, zh: `节日专有诗篇：${psalmNums.join('、')}` }
-        : formatPsalmsSummary(psalmNums);
+        : formatPsalmsSummary(selections);
 
       slots.push({
         slotId: def.slot,
@@ -200,6 +233,7 @@ export function assembleOffice(bundle: DatapackBundle, opts: AssembleOptions): A
         title: def.title ?? { en: 'The Psalms Appointed', zh: '本日诗篇' },
         subtitle,
         psalmNumbers: psalmNums,
+        psalmSelections: selections,
         psalms,
         supportsPointing: def.supports_pointing ?? true,
         summaryText: subtitle,

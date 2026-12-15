@@ -1,10 +1,13 @@
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {
   computeEaster,
   formatISODate,
+  psalmSelectionToScriptureRef,
   resolveDefaultOfficeAndDate,
   resolveLiturgicalDay,
 } from './calendar1662.ts';
@@ -12,10 +15,30 @@ import { lessonContainsLuke1Benedictus, parseScriptureRef, resolveLessons } from
 import { assembleOffice } from './assembler.ts';
 import type { DatapackBundle } from '../types/datapack.ts';
 
+let tempFixtureRoot: string | null = null;
+let cachedBundle: DatapackBundle | null = null;
+
+function ensureFixtureDir(): string {
+  const localDir = path.resolve(process.cwd(), 'my-local-datapack/normalized');
+  if (fs.existsSync(path.join(localDir, 'manifest.json'))) {
+    return localDir;
+  }
+  if (!tempFixtureRoot) {
+    tempFixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'devotions1662-test-'));
+    const outDir = path.join(tempFixtureRoot, 'normalized');
+    execFileSync('python3', ['tools/generate_sample_datapack.py', '--out', outDir], {
+      cwd: process.cwd(),
+      stdio: 'pipe',
+    });
+  }
+  return path.join(tempFixtureRoot, 'normalized');
+}
+
 function loadSampleBundle(): DatapackBundle {
-  const root = path.resolve(process.cwd(), 'my-local-datapack/normalized');
+  if (cachedBundle) return cachedBundle;
+  const root = ensureFixtureDir();
   const read = (rel: string) => JSON.parse(fs.readFileSync(path.join(root, rel), 'utf-8'));
-  return {
+  cachedBundle = {
     manifest: read('manifest.json'),
     officeFlow: read('liturgy/office_flow.json'),
     prayers: read('liturgy/prayers.json'),
@@ -27,7 +50,20 @@ function loadSampleBundle(): DatapackBundle {
     liturgical1961: read('lectionary/liturgical_1961.json'),
     versification: read('versification.json'),
   };
+  return cachedBundle;
 }
+
+before(() => {
+  loadSampleBundle();
+});
+
+after(() => {
+  if (tempFixtureRoot) {
+    fs.rmSync(tempFixtureRoot, { recursive: true, force: true });
+    tempFixtureRoot = null;
+    cachedBundle = null;
+  }
+});
 
 describe('1662 Liturgical Calendar Engine', () => {
   it('computes Gregorian Easter accurately across multiple years', () => {
@@ -84,6 +120,48 @@ describe('1662 Liturgical Calendar Engine', () => {
   it('reuses Day 30 psalms on the 31st day of a month', () => {
     const info = resolveLiturgicalDay('2026-01-31', 'evening_prayer');
     assert.deepEqual(info.psalms, [147, 148, 149, 150]);
+  });
+
+  it('splits Psalm 119 into its 5 traditional 1662 BCP divisions across Days 24–26', () => {
+    const d24e = resolveLiturgicalDay('2026-01-24', 'evening_prayer');
+    assert.deepEqual(d24e.psalmSelections, [{ number: 119, startVerse: 1, endVerse: 32 }]);
+    assert.equal(psalmSelectionToScriptureRef(d24e.psalmSelections[0]), 'Ps 119:1-32');
+
+    const d25m = resolveLiturgicalDay('2026-01-25', 'morning_prayer');
+    assert.deepEqual(d25m.psalmSelections, [{ number: 119, startVerse: 33, endVerse: 72 }]);
+
+    const d25e = resolveLiturgicalDay('2026-01-25', 'evening_prayer');
+    assert.deepEqual(d25e.psalmSelections, [{ number: 119, startVerse: 73, endVerse: 104 }]);
+
+    const d26m = resolveLiturgicalDay('2026-01-26', 'morning_prayer');
+    assert.deepEqual(d26m.psalmSelections, [{ number: 119, startVerse: 105, endVerse: 144 }]);
+
+    const d26e = resolveLiturgicalDay('2026-01-26', 'evening_prayer');
+    assert.deepEqual(d26e.psalmSelections, [{ number: 119, startVerse: 145, endVerse: 176 }]);
+  });
+
+  it('transfers Annunciation when it clashes with Holy Week (2024) to Monday after Easter 1', () => {
+    const bundle = loadSampleBundle();
+    // 2024 Easter = Mar 31, Palm Sunday = Mar 24 => Mar 25 is Monday in Holy Week!
+    const mar25 = resolveLiturgicalDay('2024-03-25', 'morning_prayer', bundle.calendar);
+    assert.equal(mar25.holyDayId, null);
+    assert.equal(mar25.collectOfTheDay, 'palm_sunday');
+
+    // Transferred to Easter + 8 = April 8, 2024
+    const apr8 = resolveLiturgicalDay('2024-04-08', 'morning_prayer', bundle.calendar);
+    assert.equal(apr8.holyDayId, 'annunciation');
+    assert.equal(apr8.collectOfTheDay, 'annunciation');
+    assert.equal(apr8.transferredFrom, '03-25');
+
+    // First Evensong on April 7 evening uses transferred Annunciation collect
+    const apr7Eve = resolveLiturgicalDay('2024-04-07', 'evening_prayer', bundle.calendar);
+    assert.equal(apr7Eve.isFirstEvensong, true);
+    assert.equal(apr7Eve.collectOfTheDay, 'annunciation');
+
+    // In 2026 (Easter = Apr 5, Palm Sunday = Mar 29), Mar 25 is Lent 5 Wed -> NOT transferred
+    const mar25_2026 = resolveLiturgicalDay('2026-03-25', 'morning_prayer', bundle.calendar);
+    assert.equal(mar25_2026.holyDayId, 'annunciation');
+    assert.equal(mar25_2026.transferredFrom, null);
   });
 });
 
@@ -207,5 +285,35 @@ describe('Declarative Office Assembler', () => {
     const c1 = ep19.slots.find((s) => s.slotId === 'canticle_1_ep');
     const cantate = c1?.canticleOptions?.find((o) => o.id === 'cantate_domino');
     assert.equal(cantate?.disabled, true);
+  });
+
+  it('slices Psalm 119 verses inside dynamic_psalter slot for Day 24 Evening', () => {
+    const base = loadSampleBundle();
+    const synthetic119 = {
+      number: 119,
+      title: { en: 'Psalm 119', zh: '诗篇 第 119 篇' },
+      verses: Array.from({ length: 176 }, (_, idx) => ({
+        verse: idx + 1,
+        en: `Verse ${idx + 1}`,
+        zh: `第 ${idx + 1} 节`,
+      })),
+    };
+    const bundle: DatapackBundle = {
+      ...base,
+      psalter: { ...base.psalter, psalms: { ...base.psalter.psalms, '119': synthetic119 } },
+    };
+
+    const ep24 = assembleOffice(bundle, {
+      dateISO: '2026-01-24',
+      office: 'evening_prayer',
+      role: 'lay',
+      lectionary: 'civil_1662',
+      primaryLang: 'en',
+    });
+    const psSlot = ep24.slots.find((s) => s.slotId === 'psalms');
+    assert.ok(psSlot?.psalms && psSlot.psalms.length === 1);
+    assert.equal(psSlot.psalms[0].verses.length, 32);
+    assert.equal(psSlot.psalms[0].verses[0].verse, 1);
+    assert.equal(psSlot.psalms[0].verses[31].verse, 32);
   });
 });
