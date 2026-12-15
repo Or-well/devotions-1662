@@ -77,13 +77,13 @@ export function parseScriptureRef(
       throw new Error(`Unable to parse scripture segment '${part}' in '${ref}'`);
     }
 
-    const startChapter = m[1] ? Number(m[1]) : currentChapter;
+    const startChapter: number | null = m[1] ? Number(m[1]) : currentChapter;
     if (startChapter === null) {
       throw new Error(`Missing chapter context for segment '${part}' in '${ref}'`);
     }
     const startVerse = Number(m[2]);
     const startHalf = (m[3] as 'a' | 'b' | undefined) ?? null;
-    const endChapter = m[4] ? Number(m[4]) : startChapter;
+    const endChapter: number = m[4] ? Number(m[4]) : startChapter;
     const endVerse = m[5] ? Number(m[5]) : startVerse;
     const endHalf = m[5] ? ((m[6] as 'a' | 'b' | undefined) ?? null) : startHalf;
 
@@ -169,11 +169,11 @@ export function resolveLessons(
     const sundayOv = dayInfo.lectionarySundayKey
       ? civil1662.proper_sundays?.[dayInfo.lectionarySundayKey]?.[offKey]
       : undefined;
-    const holyOv = dayInfo.holyDayId
-      ? civil1662.proper_holy_days?.[dayInfo.holyDayId]?.[offKey]
-      : undefined;
+    const holyOv =
+      (dayInfo.holyDayId ? civil1662.proper_holy_days?.[dayInfo.holyDayId]?.[offKey] : undefined) ??
+      (dayInfo.movableDayId ? civil1662.proper_holy_days?.[dayInfo.movableDayId]?.[offKey] : undefined);
 
-    // Resolve each lesson independently (Holy Day -> Eve -> Proper Sunday -> Civil Calendar)
+    // Resolve each lesson independently (Eve -> Holy/Movable Day -> Proper Sunday -> Civil Calendar)
     const lesson1 =
       eveOverride?.lesson_1 ??
       holyOv?.lesson_1 ??
@@ -195,11 +195,17 @@ export function resolveLessons(
   const yearKey = dayInfo.liturgicalYear1961 === 1 ? 'year_1' : 'year_2';
   const yearTable = lit1961.years?.[yearKey] ?? {};
 
-  const primaryKey = dayInfo.isSunday && dayInfo.sundayId ? dayInfo.sundayId : mmdd;
-  const entry = yearTable[primaryKey] ?? yearTable[mmdd];
-  const holyOv = dayInfo.holyDayId
-    ? lit1961.proper_holy_days?.[dayInfo.holyDayId]?.[offKey]
-    : undefined;
+  // Priority: canonical liturgical day key (Sunday or Church Year weekday, e.g. lent_2_wed / good_friday),
+  // then movableDayId alias (e.g. monday_before_easter), then Sunday ID, then civil MM-DD fallback.
+  const entry =
+    (dayInfo.liturgicalDayKey ? yearTable[dayInfo.liturgicalDayKey] : undefined) ??
+    (dayInfo.movableDayId ? yearTable[dayInfo.movableDayId] : undefined) ??
+    (dayInfo.isSunday && dayInfo.sundayId ? yearTable[dayInfo.sundayId] : undefined) ??
+    yearTable[mmdd];
+
+  const holyOv =
+    (dayInfo.holyDayId ? lit1961.proper_holy_days?.[dayInfo.holyDayId]?.[offKey] : undefined) ??
+    (dayInfo.movableDayId ? lit1961.proper_holy_days?.[dayInfo.movableDayId]?.[offKey] : undefined);
 
   const lesson1 = eveOverride?.lesson_1 ?? holyOv?.lesson_1 ?? entry?.[offKey]?.lesson_1 ?? null;
   const lesson2 = eveOverride?.lesson_2 ?? holyOv?.lesson_2 ?? entry?.[offKey]?.lesson_2 ?? null;

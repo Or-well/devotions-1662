@@ -242,6 +242,12 @@ export interface DatapackBundle {
   versification: VersificationConfig;
 }
 
+export interface PsalmSelection {
+  number: number;
+  startVerse?: number;
+  endVerse?: number;
+}
+
 export interface LiturgicalDayInfo {
   dateISO: string;
   office: OfficeType;
@@ -262,11 +268,15 @@ export interface LiturgicalDayInfo {
   sundayId: string | null;
   holyDayId: string | null;
   holyDayRank: 'principal' | 'red_letter' | 'black_letter' | null;
+  movableDayId?: string | null;
+  liturgicalDayKey?: string;
+  transferredFrom?: string | null;
   collectOfTheDay: string;
   seasonalCollects: string[];
   commemorations: string[];
   lectionarySundayKey: string | null;
   psalms: number[];
+  psalmSelections: PsalmSelection[];
   isProperPsalms: boolean;
   invitatory: string | null;
   disabledCanticles: string[];
@@ -331,6 +341,7 @@ export interface AssembledSlot {
   zhVariantPrayer?: PrayerEntry;
   collects?: CollectEntry[];
   psalmNumbers?: number[];
+  psalmSelections?: PsalmSelection[];
   psalms?: PsalmEntry[];
   scriptureRef?: string;
   canticleOptions?: AssembledCanticleOption[];

@@ -7,6 +7,7 @@ use datapack::{
 };
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager, State};
+use tauri_plugin_fs::{FilePath, FsExt, OpenOptions};
 
 #[tauri::command]
 fn get_active_pack_status(app: AppHandle) -> Result<PackStatus, String> {
@@ -23,6 +24,43 @@ fn get_active_pack_status(app: AppHandle) -> Result<PackStatus, String> {
             app_version,
         }),
     }
+}
+
+/// Streams a selected Android SAF `content://` URI (or desktop file path) directly
+/// into AppCache inside Rust (constant ~64KB buffer, zero WebView RAM blowup) and
+/// runs the 6-step atomic import on a blocking worker thread.
+#[tauri::command]
+async fn import_datapack_from_uri(
+    app: AppHandle,
+    source_uri: FilePath,
+) -> Result<ActivePackPointer, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let cache_dir = app
+            .path()
+            .app_cache_dir()
+            .map_err(|e| format!("Cannot resolve app_cache_dir: {e}"))?;
+        std::fs::create_dir_all(&cache_dir)
+            .map_err(|e| format!("Cannot create app_cache_dir: {e}"))?;
+        let staging_path = cache_dir.join("import_staging.zip");
+
+        let mut open_opts = OpenOptions::new();
+        open_opts.read(true);
+        let mut src = app
+            .fs()
+            .open(source_uri, open_opts)
+            .map_err(|e| format!("Unable to open selected datapack URI: {e}"))?;
+        let mut dst = std::fs::File::create(&staging_path)
+            .map_err(|e| format!("Unable to create staging file: {e}"))?;
+        std::io::copy(&mut src, &mut dst)
+            .map_err(|e| format!("Failed streaming datapack into cache: {e}"))?;
+        drop(dst);
+        drop(src);
+
+        let db_state = app.state::<BibleDbState>();
+        import_datapack_zip(&app, &db_state, &staging_path)
+    })
+    .await
+    .map_err(|e| format!("Datapack import worker failed: {e}"))?
 }
 
 #[tauri::command]
@@ -93,6 +131,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_active_pack_status,
+            import_datapack_from_uri,
             import_datapack_from_cache,
             read_datapack_json,
             query_bible_verses,

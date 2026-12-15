@@ -1,10 +1,13 @@
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {
   computeEaster,
   formatISODate,
+  psalmSelectionToScriptureRef,
   resolveDefaultOfficeAndDate,
   resolveLiturgicalDay,
 } from './calendar1662.ts';
@@ -12,10 +15,30 @@ import { lessonContainsLuke1Benedictus, parseScriptureRef, resolveLessons } from
 import { assembleOffice } from './assembler.ts';
 import type { DatapackBundle } from '../types/datapack.ts';
 
+let tempFixtureRoot: string | null = null;
+let cachedBundle: DatapackBundle | null = null;
+
+function ensureFixtureDir(): string {
+  const localDir = path.resolve(process.cwd(), 'my-local-datapack/normalized');
+  if (fs.existsSync(path.join(localDir, 'manifest.json'))) {
+    return localDir;
+  }
+  if (!tempFixtureRoot) {
+    tempFixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'devotions1662-test-'));
+    const outDir = path.join(tempFixtureRoot, 'normalized');
+    execFileSync('python3', ['tools/generate_sample_datapack.py', '--out', outDir], {
+      cwd: process.cwd(),
+      stdio: 'pipe',
+    });
+  }
+  return path.join(tempFixtureRoot, 'normalized');
+}
+
 function loadSampleBundle(): DatapackBundle {
-  const root = path.resolve(process.cwd(), 'my-local-datapack/normalized');
+  if (cachedBundle) return cachedBundle;
+  const root = ensureFixtureDir();
   const read = (rel: string) => JSON.parse(fs.readFileSync(path.join(root, rel), 'utf-8'));
-  return {
+  cachedBundle = {
     manifest: read('manifest.json'),
     officeFlow: read('liturgy/office_flow.json'),
     prayers: read('liturgy/prayers.json'),
@@ -27,7 +50,20 @@ function loadSampleBundle(): DatapackBundle {
     liturgical1961: read('lectionary/liturgical_1961.json'),
     versification: read('versification.json'),
   };
+  return cachedBundle;
 }
+
+before(() => {
+  loadSampleBundle();
+});
+
+after(() => {
+  if (tempFixtureRoot) {
+    fs.rmSync(tempFixtureRoot, { recursive: true, force: true });
+    tempFixtureRoot = null;
+    cachedBundle = null;
+  }
+});
 
 describe('1662 Liturgical Calendar Engine', () => {
   it('computes Gregorian Easter accurately across multiple years', () => {
@@ -85,6 +121,48 @@ describe('1662 Liturgical Calendar Engine', () => {
     const info = resolveLiturgicalDay('2026-01-31', 'evening_prayer');
     assert.deepEqual(info.psalms, [147, 148, 149, 150]);
   });
+
+  it('splits Psalm 119 into its 5 traditional 1662 BCP divisions across Days 24–26', () => {
+    const d24e = resolveLiturgicalDay('2026-01-24', 'evening_prayer');
+    assert.deepEqual(d24e.psalmSelections, [{ number: 119, startVerse: 1, endVerse: 32 }]);
+    assert.equal(psalmSelectionToScriptureRef(d24e.psalmSelections[0]), 'Ps 119:1-32');
+
+    const d25m = resolveLiturgicalDay('2026-01-25', 'morning_prayer');
+    assert.deepEqual(d25m.psalmSelections, [{ number: 119, startVerse: 33, endVerse: 72 }]);
+
+    const d25e = resolveLiturgicalDay('2026-01-25', 'evening_prayer');
+    assert.deepEqual(d25e.psalmSelections, [{ number: 119, startVerse: 73, endVerse: 104 }]);
+
+    const d26m = resolveLiturgicalDay('2026-01-26', 'morning_prayer');
+    assert.deepEqual(d26m.psalmSelections, [{ number: 119, startVerse: 105, endVerse: 144 }]);
+
+    const d26e = resolveLiturgicalDay('2026-01-26', 'evening_prayer');
+    assert.deepEqual(d26e.psalmSelections, [{ number: 119, startVerse: 145, endVerse: 176 }]);
+  });
+
+  it('transfers Annunciation when it clashes with Holy Week (2024) to Monday after Easter 1', () => {
+    const bundle = loadSampleBundle();
+    // 2024 Easter = Mar 31, Palm Sunday = Mar 24 => Mar 25 is Monday in Holy Week!
+    const mar25 = resolveLiturgicalDay('2024-03-25', 'morning_prayer', bundle.calendar);
+    assert.equal(mar25.holyDayId, null);
+    assert.equal(mar25.collectOfTheDay, 'palm_sunday');
+
+    // Transferred to Easter + 8 = April 8, 2024
+    const apr8 = resolveLiturgicalDay('2024-04-08', 'morning_prayer', bundle.calendar);
+    assert.equal(apr8.holyDayId, 'annunciation');
+    assert.equal(apr8.collectOfTheDay, 'annunciation');
+    assert.equal(apr8.transferredFrom, '03-25');
+
+    // First Evensong on April 7 evening uses transferred Annunciation collect
+    const apr7Eve = resolveLiturgicalDay('2024-04-07', 'evening_prayer', bundle.calendar);
+    assert.equal(apr7Eve.isFirstEvensong, true);
+    assert.equal(apr7Eve.collectOfTheDay, 'annunciation');
+
+    // In 2026 (Easter = Apr 5, Palm Sunday = Mar 29), Mar 25 is Lent 5 Wed -> NOT transferred
+    const mar25_2026 = resolveLiturgicalDay('2026-03-25', 'morning_prayer', bundle.calendar);
+    assert.equal(mar25_2026.holyDayId, 'annunciation');
+    assert.equal(mar25_2026.transferredFrom, null);
+  });
 });
 
 describe('Dual Lectionary & Scripture Parser', () => {
@@ -123,6 +201,68 @@ describe('Dual Lectionary & Scripture Parser', () => {
     // Proper Sunday overrides lesson_1; lesson_2 falls back independently to civil_days 03-29
     assert.equal(l1662.lesson1, 'Gen 1:1-5');
     assert.equal(l1662.lesson2, 'John 12:20-36');
+  });
+
+  it('resolves movable feasts (Ash Wednesday, Good Friday, Holy Week, Ascension) in both 1662 and 1961 lectionaries', () => {
+    const bundle = loadSampleBundle();
+    // 2026 Easter = Apr 5 => Ash Wed = Feb 18, Maundy Thu = Apr 2, Good Fri = Apr 3, Ascension = May 14
+    const ashWed = resolveLiturgicalDay('2026-02-18', 'morning_prayer', bundle.calendar);
+    assert.equal(ashWed.movableDayId, 'ash_wednesday');
+    assert.equal(ashWed.liturgicalDayKey, 'ash_wednesday');
+
+    const maundyThu = resolveLiturgicalDay('2026-04-02', 'morning_prayer', bundle.calendar);
+    assert.equal(maundyThu.movableDayId, 'thursday_before_easter');
+    assert.equal(maundyThu.liturgicalDayKey, 'maundy_thursday');
+
+    const goodFri = resolveLiturgicalDay('2026-04-03', 'morning_prayer', bundle.calendar);
+    assert.equal(goodFri.movableDayId, 'good_friday');
+    assert.equal(goodFri.liturgicalDayKey, 'good_friday');
+
+    const ascension = resolveLiturgicalDay('2026-05-14', 'morning_prayer', bundle.calendar);
+    assert.equal(ascension.movableDayId, 'ascension_day');
+    assert.equal(ascension.liturgicalDayKey, 'ascension_day');
+
+    const civilWithMovables = {
+      ...bundle.civil1662,
+      proper_holy_days: {
+        ...bundle.civil1662.proper_holy_days,
+        good_friday: { morning: { lesson_1: 'Gen 22:1-19', lesson_2: 'John 18:1-40' } },
+        ascension_day: { morning: { lesson_1: 'Dan 7:9-14', lesson_2: 'Luke 24:44-53' } },
+      },
+    };
+    const gfCivil = resolveLessons('2026-04-03', 'morning_prayer', 'civil_1662', goodFri, civilWithMovables, bundle.liturgical1961);
+    assert.equal(gfCivil.lesson1, 'Gen 22:1-19');
+    assert.equal(gfCivil.lesson2, 'John 18:1-40');
+
+    const ascCivil = resolveLessons('2026-05-14', 'morning_prayer', 'civil_1662', ascension, civilWithMovables, bundle.liturgical1961);
+    assert.equal(ascCivil.lesson1, 'Dan 7:9-14');
+    assert.equal(ascCivil.lesson2, 'Luke 24:44-53');
+  });
+
+  it('resolves 1961 Church Year weekday keys (e.g. lent_2_wed, advent_1_wed) with MM-DD fallback', () => {
+    const bundle = loadSampleBundle();
+    // 2026-03-04 is Wednesday in Lent Week 2 (Year II)
+    const lent2Wed = resolveLiturgicalDay('2026-03-04', 'morning_prayer', bundle.calendar);
+    assert.equal(lent2Wed.liturgicalDayKey, 'lent_2_wed');
+    assert.equal(lent2Wed.liturgicalYear1961, 2);
+
+    const lit1961WithWeekday = {
+      ...bundle.liturgical1961,
+      years: {
+        ...bundle.liturgical1961.years,
+        year_2: {
+          ...bundle.liturgical1961.years.year_2,
+          lent_2_wed: {
+            morning: { lesson_1: 'Exod 3:1-15', lesson_2: 'Mark 4:1-20' },
+            evening: { lesson_1: 'Exod 4:1-17', lesson_2: 'Rom 4:1-12' },
+          },
+        },
+      },
+    };
+
+    const resolved = resolveLessons('2026-03-04', 'morning_prayer', 'liturgical_1961', lent2Wed, bundle.civil1662, lit1961WithWeekday);
+    assert.equal(resolved.lesson1, 'Exod 3:1-15');
+    assert.equal(resolved.lesson2, 'Mark 4:1-20');
   });
 });
 
@@ -207,5 +347,35 @@ describe('Declarative Office Assembler', () => {
     const c1 = ep19.slots.find((s) => s.slotId === 'canticle_1_ep');
     const cantate = c1?.canticleOptions?.find((o) => o.id === 'cantate_domino');
     assert.equal(cantate?.disabled, true);
+  });
+
+  it('slices Psalm 119 verses inside dynamic_psalter slot for Day 24 Evening', () => {
+    const base = loadSampleBundle();
+    const synthetic119 = {
+      number: 119,
+      title: { en: 'Psalm 119', zh: '诗篇 第 119 篇' },
+      verses: Array.from({ length: 176 }, (_, idx) => ({
+        verse: idx + 1,
+        en: `Verse ${idx + 1}`,
+        zh: `第 ${idx + 1} 节`,
+      })),
+    };
+    const bundle: DatapackBundle = {
+      ...base,
+      psalter: { ...base.psalter, psalms: { ...base.psalter.psalms, '119': synthetic119 } },
+    };
+
+    const ep24 = assembleOffice(bundle, {
+      dateISO: '2026-01-24',
+      office: 'evening_prayer',
+      role: 'lay',
+      lectionary: 'civil_1662',
+      primaryLang: 'en',
+    });
+    const psSlot = ep24.slots.find((s) => s.slotId === 'psalms');
+    assert.ok(psSlot?.psalms && psSlot.psalms.length === 1);
+    assert.equal(psSlot.psalms[0].verses.length, 32);
+    assert.equal(psSlot.psalms[0].verses[0].verse, 1);
+    assert.equal(psSlot.psalms[0].verses[31].verse, 32);
   });
 });

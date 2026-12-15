@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Devotions</string>
-    <string name="title_activity_main">Devotions</string>
+    <string name="main_activity_title">Devotions</string>
     <string name="custom_url_scheme">io.github.orwell.devotions1662</string>
 </resources>

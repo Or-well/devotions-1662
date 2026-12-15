@@ -110,6 +110,41 @@ class TestDevotionsToolchain(unittest.TestCase):
                     actual_sha = hashlib.sha256(zf.read(rel)).hexdigest()
                     self.assertEqual(actual_sha, expected_sha, f"SHA-256 mismatch for {rel}")
 
+    def test_stage1_rejects_invalid_liturgy_schema(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            norm = td / "normalized"
+            generate(norm)
+            compile_bibles([norm / "bibles"], norm / "bibles.sqlite", SPEC_DIR / "osis_books.json")
+
+            # Corrupt prayers.json by removing required 'title' field
+            prayers_path = norm / "liturgy/prayers.json"
+            prayers = json.loads(prayers_path.read_text(encoding="utf-8"))
+            prayers["broken_prayer"] = {"id": "broken_prayer"}
+            prayers_path.write_text(json.dumps(prayers), encoding="utf-8")
+
+            ok, report = run_validation(norm, SPEC_DIR)
+            self.assertFalse(ok)
+            self.assertTrue(
+                any("liturgy/prayers.json" in err for err in report["errors"]),
+                f"Expected prayers.json schema error, got: {report['errors']}",
+            )
+
+    def test_movable_feasts_and_1961_weekday_keys(self) -> None:
+        import datetime as dt
+        from validate_data import resolve_day_liturgy
+
+        ash = resolve_day_liturgy(dt.date(2026, 2, 18), "morning_prayer")
+        self.assertEqual(ash["movable_day_id"], "ash_wednesday")
+        self.assertEqual(ash["liturgical_day_key"], "ash_wednesday")
+
+        gf = resolve_day_liturgy(dt.date(2026, 4, 3), "morning_prayer")
+        self.assertEqual(gf["movable_day_id"], "good_friday")
+        self.assertEqual(gf["liturgical_day_key"], "good_friday")
+
+        lent2_wed = resolve_day_liturgy(dt.date(2026, 3, 4), "morning_prayer")
+        self.assertEqual(lent2_wed["liturgical_day_key"], "lent_2_wed")
+
 
 if __name__ == "__main__":
     unittest.main()

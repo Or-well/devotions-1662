@@ -195,32 +195,84 @@ ATHANASIAN_FEASTS: Set[str] = {
     "trinity_sunday",
 }
 
-FIXED_HOLY_DAYS_DEFAULT: Dict[Tuple[int, int], Tuple[str, str, bool]] = {
-    (1, 1): ("circumcision", "white", False),
-    (1, 6): ("epiphany", "white", True),
-    (1, 25): ("conversion_of_st_paul", "white", False),
-    (2, 2): ("purification", "white", True),
-    (2, 24): ("st_matthias", "red", True),
-    (3, 25): ("annunciation", "white", True),
-    (4, 25): ("st_mark", "red", False),
-    (5, 1): ("st_philip_and_st_james", "red", False),
-    (6, 11): ("st_barnabas", "red", False),
-    (6, 24): ("st_john_baptist", "white", True),
-    (6, 29): ("st_peter", "red", True),
-    (7, 25): ("st_james", "red", True),
-    (8, 24): ("st_bartholomew", "red", True),
-    (9, 21): ("st_matthew", "red", True),
-    (9, 29): ("st_michael", "white", False),
-    (10, 18): ("st_luke", "red", False),
-    (10, 28): ("st_simon_and_st_jude", "red", True),
-    (11, 1): ("all_saints", "white", True),
-    (11, 30): ("st_andrew", "red", True),
-    (12, 21): ("st_thomas", "red", True),
-    (12, 25): ("christmas", "white", True),
-    (12, 26): ("st_stephen", "red", False),
-    (12, 27): ("st_john_evangelist", "white", False),
-    (12, 28): ("holy_innocents", "red", False),
+PSALM_119_DIVISIONS: Dict[Tuple[int, str], Tuple[int, int]] = {
+    (24, "evening"): (1, 32),
+    (25, "morning"): (33, 72),
+    (25, "evening"): (73, 104),
+    (26, "morning"): (105, 144),
+    (26, "evening"): (145, 176),
 }
+
+# Tuple: (id, color, has_eve, on_clash)
+FIXED_HOLY_DAYS_DEFAULT: Dict[Tuple[int, int], Tuple[str, str, bool, str]] = {
+    (1, 1): ("circumcision", "white", False, "commemorate"),
+    (1, 6): ("epiphany", "white", True, "supersede"),
+    (1, 25): ("conversion_of_st_paul", "white", False, "commemorate"),
+    (2, 2): ("purification", "white", True, "commemorate"),
+    (2, 24): ("st_matthias", "red", True, "commemorate"),
+    (3, 25): ("annunciation", "white", True, "transfer"),
+    (4, 25): ("st_mark", "red", False, "commemorate"),
+    (5, 1): ("st_philip_and_st_james", "red", False, "commemorate"),
+    (6, 11): ("st_barnabas", "red", False, "commemorate"),
+    (6, 24): ("st_john_baptist", "white", True, "commemorate"),
+    (6, 29): ("st_peter", "red", True, "commemorate"),
+    (7, 25): ("st_james", "red", True, "commemorate"),
+    (8, 24): ("st_bartholomew", "red", True, "commemorate"),
+    (9, 21): ("st_matthew", "red", True, "commemorate"),
+    (9, 29): ("st_michael", "white", False, "commemorate"),
+    (10, 18): ("st_luke", "red", False, "commemorate"),
+    (10, 28): ("st_simon_and_st_jude", "red", True, "commemorate"),
+    (11, 1): ("all_saints", "white", True, "supersede"),
+    (11, 30): ("st_andrew", "red", True, "commemorate"),
+    (12, 21): ("st_thomas", "red", True, "commemorate"),
+    (12, 25): ("christmas", "white", True, "supersede"),
+    (12, 26): ("st_stephen", "red", False, "commemorate"),
+    (12, 27): ("st_john_evangelist", "white", False, "commemorate"),
+    (12, 28): ("holy_innocents", "red", False, "commemorate"),
+}
+
+
+def build_year_holy_day_schedule(
+    year: int, easter_override: Optional[dt.date] = None
+) -> Dict[Tuple[int, int], Tuple[str, str, bool, str]]:
+    e = easter_override if (easter_override and easter_override.year == year) else compute_easter(year)
+    a_cur = advent_sunday(year)
+    ash = e - dt.timedelta(days=46)
+    palm = e - dt.timedelta(days=7)
+    easter_octave_end = e + dt.timedelta(days=7)
+    asc = e + dt.timedelta(days=39)
+    whit = e + dt.timedelta(days=49)
+    trin = e + dt.timedelta(days=56)
+    dec25 = dt.date(year, 12, 25)
+
+    def is_protected(d: dt.date, self_id: Optional[str] = None) -> bool:
+        if palm <= d <= easter_octave_end:
+            return True
+        if d in (ash, asc, whit, trin, a_cur):
+            return True
+        if d == dec25 and self_id != "christmas":
+            return True
+        return False
+
+    schedule: Dict[Tuple[int, int], Tuple[str, str, bool, str]] = {}
+    to_transfer: List[Tuple[dt.date, Tuple[str, str, bool, str]]] = []
+    for (m, day_num), hd in FIXED_HOLY_DAYS_DEFAULT.items():
+        orig = dt.date(year, m, day_num)
+        if hd[3] == "transfer" and is_protected(orig, hd[0]):
+            to_transfer.append((orig, hd))
+        else:
+            schedule[(m, day_num)] = hd
+
+    for orig, hd in to_transfer:
+        cand = e + dt.timedelta(days=8) if palm <= orig <= easter_octave_end else orig + dt.timedelta(days=1)
+        for _ in range(30):
+            c_key = (cand.month, cand.day)
+            if cand.weekday() != 6 and not is_protected(cand) and c_key not in schedule:
+                schedule[c_key] = hd
+                break
+            cand += dt.timedelta(days=1)
+
+    return schedule
 
 
 def compute_easter(year: int) -> dt.date:
@@ -288,18 +340,23 @@ def resolve_day_liturgy(
         trin = e + dt.timedelta(days=56)
 
         days_since_sun = (d.weekday() + 1) % 7
+        dow_key = ("sun", "mon", "tue", "wed", "thu", "fri", "sat")[days_since_sun]
+        mmdd = f"{d.month:02d}-{d.day:02d}"
         last_sun = d - dt.timedelta(days=days_since_sun)
         is_sun = days_since_sun == 0
 
         season = "trinity"
         color = "green"
         sunday_id: Optional[str] = None
+        movable_day_id: Optional[str] = None
+        liturgical_day_key = mmdd
         collect_id = "trinity_1"
         lect_sunday_key: Optional[str] = None
         proper_psalm_key: Optional[str] = None
 
-        # Fixed holy day lookup
-        hd = FIXED_HOLY_DAYS_DEFAULT.get((d.month, d.day))
+        # Fixed & transferred holy day lookup
+        year_sched = build_year_holy_day_schedule(d.year, easter_override if d.year == year else None)
+        hd = year_sched.get((d.month, d.day))
         holy_day_id = hd[0] if hd else None
 
         if d >= a_cur and d < dt.date(d.year, 12, 25):
@@ -307,6 +364,7 @@ def resolve_day_liturgy(
             color = "purple"
             wk = ((d - a_cur).days // 7) + 1
             sunday_id = f"advent_{wk}"
+            liturgical_day_key = sunday_id if is_sun else f"{sunday_id}_{dow_key}"
             collect_id = sunday_id
             lect_sunday_key = sunday_id if is_sun else None
         elif d >= dt.date(d.year, 12, 25) or d < dt.date(d.year, 1, 6):
@@ -315,6 +373,7 @@ def resolve_day_liturgy(
             if d == dt.date(d.year, 12, 25):
                 collect_id = "christmas"
                 proper_psalm_key = "christmas"
+                liturgical_day_key = "christmas"
             elif d >= dt.date(d.year, 1, 1):
                 collect_id = "circumcision"
             else:
@@ -326,9 +385,11 @@ def resolve_day_liturgy(
             first_sun_after_epiph = epiph + dt.timedelta(days=(6 - epiph.weekday()) or 7)
             if d < first_sun_after_epiph:
                 collect_id = "epiphany"
+                liturgical_day_key = "epiphany" if (d.month == 1 and d.day == 6) else mmdd
             else:
                 wk = ((d - first_sun_after_epiph).days // 7) + 1
                 sunday_id = f"epiphany_{wk}"
+                liturgical_day_key = sunday_id if is_sun else f"{sunday_id}_{dow_key}"
                 collect_id = sunday_id
                 lect_sunday_key = sunday_id if is_sun else None
         elif d >= sept and d < ash:
@@ -340,35 +401,64 @@ def resolve_day_liturgy(
                 sunday_id = "sexagesima"
             else:
                 sunday_id = "quinquagesima"
+            liturgical_day_key = sunday_id if is_sun else f"{sunday_id}_{dow_key}"
             collect_id = sunday_id
             lect_sunday_key = sunday_id if is_sun else None
         elif d >= ash and d < e:
             season = "lent"
+            rel_easter = (d - e).days
             color = "black" if d == gf else "purple"
             if d == ash:
+                movable_day_id = "ash_wednesday"
+                liturgical_day_key = "ash_wednesday"
                 collect_id = "ash_wednesday"
                 proper_psalm_key = "ash_wednesday"
             elif d == gf:
+                movable_day_id = "good_friday"
+                liturgical_day_key = "good_friday"
                 collect_id = "good_friday"
                 proper_psalm_key = "good_friday"
             elif d >= palm:
                 sunday_id = "palm_sunday"
                 collect_id = "palm_sunday"
                 lect_sunday_key = "palm_sunday" if is_sun else None
+                if is_sun:
+                    liturgical_day_key = "palm_sunday"
+                elif rel_easter == -6:
+                    movable_day_id = "monday_before_easter"
+                    liturgical_day_key = "holy_week_mon"
+                elif rel_easter == -5:
+                    movable_day_id = "tuesday_before_easter"
+                    liturgical_day_key = "holy_week_tue"
+                elif rel_easter == -4:
+                    movable_day_id = "wednesday_before_easter"
+                    liturgical_day_key = "holy_week_wed"
+                elif rel_easter == -3:
+                    movable_day_id = "thursday_before_easter"
+                    liturgical_day_key = "maundy_thursday"
+                elif rel_easter == -1:
+                    movable_day_id = "easter_even"
+                    liturgical_day_key = "easter_even"
+                else:
+                    liturgical_day_key = f"holy_week_{dow_key}"
             else:
                 lent1 = ash + dt.timedelta(days=4)
                 if d < lent1:
                     collect_id = "ash_wednesday"
+                    liturgical_day_key = f"ash_wednesday_{dow_key}"
                 else:
                     wk = ((d - lent1).days // 7) + 1
                     sunday_id = f"lent_{wk}"
+                    liturgical_day_key = sunday_id if is_sun else f"{sunday_id}_{dow_key}"
                     collect_id = sunday_id
                     lect_sunday_key = sunday_id if is_sun else None
         elif d >= e and d < asc:
             season = "easter"
             color = "white"
-            if d == e:
+            rel_easter = (d - e).days
+            if rel_easter == 0:
                 sunday_id = "easter_day"
+                liturgical_day_key = "easter_day"
                 collect_id = "easter_day"
                 proper_psalm_key = "easter_day"
                 lect_sunday_key = "easter_day"
@@ -377,18 +467,32 @@ def resolve_day_liturgy(
                 sunday_id = "easter_day" if wk == 0 else f"easter_{wk}"
                 collect_id = sunday_id
                 lect_sunday_key = sunday_id if is_sun else None
+                if rel_easter == 1:
+                    movable_day_id = "easter_monday"
+                    liturgical_day_key = "easter_mon"
+                elif rel_easter == 2:
+                    movable_day_id = "easter_tuesday"
+                    liturgical_day_key = "easter_tue"
+                elif wk == 0:
+                    liturgical_day_key = f"easter_{dow_key}"
+                else:
+                    liturgical_day_key = sunday_id if is_sun else f"{sunday_id}_{dow_key}"
         elif d >= asc and d < whit:
             season = "ascension"
             color = "white"
             if d == asc:
+                movable_day_id = "ascension_day"
+                liturgical_day_key = "ascension_day"
                 collect_id = "ascension_day"
                 proper_psalm_key = "ascension_day"
             else:
                 sun_after_asc = asc + dt.timedelta(days=3)
                 if d < sun_after_asc:
                     collect_id = "ascension_day"
+                    liturgical_day_key = f"ascension_{dow_key}"
                 else:
                     sunday_id = "sunday_after_ascension"
+                    liturgical_day_key = sunday_id if is_sun else f"{sunday_id}_{dow_key}"
                     collect_id = sunday_id
                     lect_sunday_key = sunday_id if is_sun else None
         elif d >= whit and d < trin:
@@ -396,14 +500,25 @@ def resolve_day_liturgy(
             color = "red"
             sunday_id = "whitsunday"
             collect_id = "whitsunday"
-            if d == whit:
+            rel_whit = (d - whit).days
+            if rel_whit == 0:
                 proper_psalm_key = "whitsunday"
+                liturgical_day_key = "whitsunday"
+            elif rel_whit == 1:
+                movable_day_id = "whitsun_monday"
+                liturgical_day_key = "whitsun_mon"
+            elif rel_whit == 2:
+                movable_day_id = "whitsun_tuesday"
+                liturgical_day_key = "whitsun_tue"
+            else:
+                liturgical_day_key = f"whitsun_{dow_key}"
             lect_sunday_key = "whitsunday" if is_sun else None
         else:
             season = "trinity"
             color = "white" if d == trin else "green"
             if d == trin or last_sun == trin:
                 sunday_id = "trinity_sunday"
+                liturgical_day_key = "trinity_sunday" if d == trin else f"trinity_sunday_{dow_key}"
                 collect_id = "trinity_sunday"
                 lect_sunday_key = "trinity_sunday" if is_sun else None
             else:
@@ -414,10 +529,12 @@ def resolve_day_liturgy(
                 wk = (last_sun - trin).days // 7
                 if last_sun == sun_before_adv:
                     sunday_id = "sunday_next_before_advent"
+                    liturgical_day_key = sunday_id if is_sun else f"{sunday_id}_{dow_key}"
                     collect_id = "trinity_25"  # Stir-up Sunday ALWAYS uses Trinity 25 collect
                     lect_sunday_key = f"trinity_{wk}" if is_sun else None
                 else:
                     sunday_id = f"trinity_{wk}"
+                    liturgical_day_key = sunday_id if is_sun else f"{sunday_id}_{dow_key}"
                     lect_sunday_key = sunday_id if is_sun else None
                     # 1662 overflow rubric: if more than 25 Sundays after Trinity (i.e. wk >= 25 before Stir-up)
                     if total_trinity >= 26 and wk >= 25:
@@ -451,6 +568,8 @@ def resolve_day_liturgy(
             "liturgical_color": color,
             "sunday_id": sunday_id,
             "holy_day_id": holy_day_id,
+            "movable_day_id": movable_day_id,
+            "liturgical_day_key": liturgical_day_key,
             "collect_of_the_day": collect_id,
             "seasonal_collects": seasonal_collects,
             "commemorations": commemorations,
@@ -469,7 +588,10 @@ def resolve_day_liturgy(
     if office == "evening_prayer":
         tomorrow = date + dt.timedelta(days=1)
         tom_info = classify_base(tomorrow)
-        tom_hd = FIXED_HOLY_DAYS_DEFAULT.get((tomorrow.month, tomorrow.day))
+        tom_sched = build_year_holy_day_schedule(
+            tomorrow.year, easter_override if tomorrow.year == year else None
+        )
+        tom_hd = tom_sched.get((tomorrow.month, tomorrow.day))
         tom_has_eve = bool(tom_hd and tom_hd[2])
         if tom_info["is_sunday"] or tom_has_eve or tom_info["is_ascension"]:
             # First Evensong: Collect shifts to tomorrow's Sunday / Holy Day with Eve
@@ -758,6 +880,82 @@ def run_validation(
         )
     )
 
+    prayers_data = json.loads((data_dir / "liturgy/prayers.json").read_text(encoding="utf-8"))
+    errors.extend(
+        validate_json_schema(
+            prayers_data,
+            {
+                "$defs": liturgy_schema["$defs"],
+                "type": "object",
+                "additionalProperties": {"$ref": "#/$defs/prayer_entry"},
+            },
+            "liturgy/prayers.json",
+        )
+    )
+
+    collects_data = json.loads((data_dir / "liturgy/collects.json").read_text(encoding="utf-8"))
+    errors.extend(
+        validate_json_schema(
+            collects_data,
+            {
+                "$defs": liturgy_schema["$defs"],
+                "type": "object",
+                "additionalProperties": {"$ref": "#/$defs/collect_entry"},
+            },
+            "liturgy/collects.json",
+        )
+    )
+
+    psalter_data = json.loads((data_dir / "liturgy/psalter.json").read_text(encoding="utf-8"))
+    errors.extend(
+        validate_json_schema(
+            psalter_data,
+            {
+                "$defs": liturgy_schema["$defs"],
+                "type": "object",
+                "required": ["psalms"],
+                "properties": {
+                    "edition": {"type": "string"},
+                    "psalms": {
+                        "type": "object",
+                        "additionalProperties": {"$ref": "#/$defs/psalm_entry"},
+                    },
+                },
+            },
+            "liturgy/psalter.json",
+        )
+    )
+
+    glossary_data = json.loads((data_dir / "liturgy/glossary.json").read_text(encoding="utf-8"))
+    errors.extend(
+        validate_json_schema(
+            glossary_data,
+            {
+                "$defs": liturgy_schema["$defs"],
+                "type": "array",
+                "items": {"$ref": "#/$defs/glossary_entry"},
+            },
+            "liturgy/glossary.json",
+        )
+    )
+
+    calendar_data = json.loads((data_dir / "liturgy/1662_calendar.json").read_text(encoding="utf-8"))
+    errors.extend(
+        validate_json_schema(
+            calendar_data,
+            {
+                "$defs": liturgy_schema["$defs"],
+                "type": "object",
+                "properties": {
+                    "version": {"type": "string"},
+                    "athanasian_feasts": {"type": "array", "items": {"type": "string"}},
+                    "holy_days": {"type": "array", "items": {"$ref": "#/$defs/holy_day"}},
+                },
+            },
+            "liturgy/1662_calendar.json",
+        )
+    )
+
     # Validate manifest if already present (skip files-hash requirement when pre-build files dict is empty)
     manifest_path = data_dir / "manifest.json"
     manifest: dict = {}
@@ -842,7 +1040,7 @@ def run_validation(
             # Check sample-day lectionary assertions if present
             if "lesson_2_ref" in exp:
                 yr_key = f"year_{actual['liturgical_year_1961']}"
-                day_key = actual.get("sunday_id") or f"{d.month:02d}-{d.day:02d}"
+                day_key = actual.get("liturgical_day_key") or actual.get("sunday_id") or f"{d.month:02d}-{d.day:02d}"
                 entry = lit1961_lect.get("years", {}).get(yr_key, {}).get(day_key)
                 if entry:
                     off_k = "morning" if office == "morning_prayer" else "evening"
@@ -881,7 +1079,10 @@ def run_validation(
             mmdd = f"{d.month:02d}-{d.day:02d}"
             base = civil_lect.get("civil_days", {}).get(mmdd)
             sun_ov = civil_lect.get("proper_sundays", {}).get(info.get("lectionary_sunday_key") or "")
-            hd_ov = civil_lect.get("proper_holy_days", {}).get(info.get("holy_day_id") or "")
+            hd_ov = (
+                civil_lect.get("proper_holy_days", {}).get(info.get("holy_day_id") or "")
+                or civil_lect.get("proper_holy_days", {}).get(info.get("movable_day_id") or "")
+            )
             for off_k in ("morning", "evening"):
                 for l_k in ("lesson_1", "lesson_2"):
                     r = (
@@ -895,16 +1096,24 @@ def run_validation(
 
         def lookup_1961_refs(d: dt.date, info: dict) -> List[str]:
             refs: List[str] = []
+            mmdd = f"{d.month:02d}-{d.day:02d}"
             yr_k = f"year_{info['liturgical_year_1961']}"
             yr_tbl = lit1961_lect.get("years", {}).get(yr_k, {})
-            key = info.get("sunday_id") if info.get("is_sunday") else f"{d.month:02d}-{d.day:02d}"
-            entry = yr_tbl.get(key or "") or yr_tbl.get(f"{d.month:02d}-{d.day:02d}")
-            if entry:
-                for off_k in ("morning", "evening"):
-                    for l_k in ("lesson_1", "lesson_2"):
-                        r = entry.get(off_k, {}).get(l_k)
-                        if r:
-                            refs.append(r)
+            entry = (
+                yr_tbl.get(info.get("liturgical_day_key") or "")
+                or yr_tbl.get(info.get("movable_day_id") or "")
+                or (yr_tbl.get(info.get("sunday_id") or "") if info.get("is_sunday") else None)
+                or yr_tbl.get(mmdd)
+            )
+            hd_ov = (
+                lit1961_lect.get("proper_holy_days", {}).get(info.get("holy_day_id") or "")
+                or lit1961_lect.get("proper_holy_days", {}).get(info.get("movable_day_id") or "")
+            )
+            for off_k in ("morning", "evening"):
+                for l_k in ("lesson_1", "lesson_2"):
+                    r = (hd_ov or {}).get(off_k, {}).get(l_k) or (entry or {}).get(off_k, {}).get(l_k)
+                    if r:
+                        refs.append(r)
             return refs
 
         for base_year in (2023, 2024):  # common year & leap year

@@ -13,6 +13,7 @@ import {
   addDays,
   formatISODate,
   parseISODate,
+  psalmSelectionToScriptureRef,
   resolveDefaultOfficeAndDate,
 } from './engine/calendar1662.ts';
 import { assembleOffice } from './engine/assembler.ts';
@@ -30,7 +31,7 @@ import { FirstRunImport } from './components/FirstRunImport.tsx';
 import { TopBar } from './components/TopBar.tsx';
 import { BilingualBlock } from './components/BilingualBlock.tsx';
 import { ParagraphScripture } from './components/ParagraphScripture.tsx';
-import { PointedText } from './components/PointedText.tsx';
+import { PointedText, stripPointing } from './components/PointedText.tsx';
 import { GlossaryAnnotatedText, GlossaryPopover } from './components/GlossaryPopover.tsx';
 import { OrdoOutlineView } from './components/OrdoOutlineView.tsx';
 import { CalendarDrawer } from './components/drawers/CalendarDrawer.tsx';
@@ -112,6 +113,12 @@ export const App: React.FC = () => {
     Record<string, { primary: ScripturePassage | null; secondary: ScripturePassage | null }>
   >({});
   const [loadingPassages, setLoadingPassages] = useState(false);
+
+  // Optional modern Bible-translation Psalter passages (only queried when prefs.useModernPsalter is true)
+  const [modernPsalmPassages, setModernPsalmPassages] = useState<
+    Record<string, { primary: ScripturePassage | null; secondary: ScripturePassage | null }>
+  >({});
+  const [loadingModernPsalms, setLoadingModernPsalms] = useState(false);
 
   // Dual Anchor (`slot_id + verse`) scroll preservation refs
   const savedAnchorRef = useRef<string | null>(null);
@@ -270,6 +277,68 @@ export const App: React.FC = () => {
     prefs.zhTranslation,
     prefs.enTranslation,
     prefs.includeOptionalBracketedVerses,
+  ]);
+
+  // Load modern translation Psalms from bibles.sqlite ONLY when explicitly enabled (Section 4.2)
+  useEffect(() => {
+    if (!bundle || !assembled || !prefs.useModernPsalter) {
+      setModernPsalmPassages({});
+      setLoadingModernPsalms(false);
+      return;
+    }
+    let cancelled = false;
+    const primaryTrans = prefs.primaryLang === 'zh' ? prefs.zhTranslation : prefs.enTranslation;
+    const secondaryTrans = prefs.primaryLang === 'zh' ? prefs.enTranslation : prefs.zhTranslation;
+
+    const psalterSlots = assembled.slots.filter(
+      (s) => s.type === 'dynamic_psalter' && s.psalmSelections && s.psalmSelections.length > 0,
+    );
+    if (psalterSlots.length === 0) {
+      setModernPsalmPassages({});
+      return;
+    }
+
+    setLoadingModernPsalms(true);
+    (async () => {
+      const next: Record<string, { primary: ScripturePassage | null; secondary: ScripturePassage | null }> =
+        {};
+      for (const slot of psalterSlots) {
+        for (const sel of slot.psalmSelections ?? []) {
+          const ref = psalmSelectionToScriptureRef(sel);
+          const key = `${slot.slotId}:${ref}`;
+          const [p1, p2] = await Promise.all([
+            fetchScripturePassage({
+              reference: ref,
+              translationId: primaryTrans,
+              manifest: bundle.manifest,
+              versification: bundle.versification,
+            }),
+            fetchScripturePassage({
+              reference: ref,
+              translationId: secondaryTrans,
+              manifest: bundle.manifest,
+              versification: bundle.versification,
+            }),
+          ]);
+          next[key] = { primary: p1, secondary: p2 };
+        }
+      }
+      if (!cancelled) {
+        setModernPsalmPassages(next);
+        setLoadingModernPsalms(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    bundle,
+    assembled,
+    prefs.useModernPsalter,
+    prefs.primaryLang,
+    prefs.zhTranslation,
+    prefs.enTranslation,
   ]);
 
   // Immersive TopBar scroll hide (>40px down) / show (>20px up) — NEVER tap-blank-space!
@@ -485,9 +554,10 @@ export const App: React.FC = () => {
     if (pointed && prefs.showPointing) {
       return <PointedText text={pointed} showPointing={true} />;
     }
+    const cleanText = pointed ? stripPointing(text) : text;
     return (
       <GlossaryAnnotatedText
-        text={text}
+        text={cleanText}
         glossary={bundle.glossary}
         enabled={prefs.showGlossaryHints}
         onSelectEntry={setActiveGlossary}
@@ -534,25 +604,69 @@ export const App: React.FC = () => {
       );
     }
 
+    // Structured bilingual paragraphs (liturgy.schema.json `prayer.paragraphs`)
+    if (prayer.paragraphs && prayer.paragraphs.length > 0) {
+      const enParas = prayer.paragraphs.map((p) => p.en).filter((s): s is string => Boolean(s));
+      const zhParas = prayer.paragraphs.map((p) => p.zh).filter((s): s is string => Boolean(s));
+      const enNode =
+        enParas.length > 0 ? (
+          <div className="space-y-2.5">
+            {enParas.map((para, i) => (
+              <p key={i} className="m-0">
+                {renderEnText(para)}
+              </p>
+            ))}
+          </div>
+        ) : null;
+      const zhNode =
+        zhParas.length > 0 ? (
+          <div className="space-y-2.5">
+            {zhParas.map((para, i) => (
+              <p key={i} className="m-0">
+                {para}
+              </p>
+            ))}
+          </div>
+        ) : null;
+
+      return (
+        <BilingualBlock
+          primaryLang={primaryLang}
+          primaryContent={primaryLang === 'zh' ? zhNode : enNode}
+          secondaryContent={primaryLang === 'zh' ? enNode : zhNode}
+          anchorId={`${slot.slotId}:0:1`}
+        />
+      );
+    }
+
     // Pointed canticle lines or standard prayer body (with optional zh_variant)
     const zhBody = slot.zhVariantPrayer?.body?.zh ?? prayer.body?.zh ?? null;
-    const enNode = prayer.pointed_en ? (
-      <div className="space-y-2">
-        {prayer.pointed_en.map((line, i) => (
-          <p key={i} className="m-0">
-            {renderEnText(line, line)}
-          </p>
-        ))}
-      </div>
-    ) : prayer.body?.en ? (
-      <div className="space-y-2.5">
-        {prayer.body.en.split('\n').map((para, i) => (
-          <p key={i} className="m-0">
-            {renderEnText(para)}
-          </p>
-        ))}
-      </div>
-    ) : null;
+    const enNode =
+      prayer.pointed_en && prefs.showPointing ? (
+        <div className="space-y-2">
+          {prayer.pointed_en.map((line, i) => (
+            <p key={i} className="m-0">
+              {renderEnText(line, line)}
+            </p>
+          ))}
+        </div>
+      ) : prayer.body?.en ? (
+        <div className="space-y-2.5">
+          {prayer.body.en.split('\n').map((para, i) => (
+            <p key={i} className="m-0">
+              {renderEnText(para)}
+            </p>
+          ))}
+        </div>
+      ) : prayer.pointed_en ? (
+        <div className="space-y-2">
+          {prayer.pointed_en.map((line, i) => (
+            <p key={i} className="m-0">
+              {renderEnText(line, line)}
+            </p>
+          ))}
+        </div>
+      ) : null;
 
     const zhNode = zhBody ? (
       <div className="space-y-2.5">
@@ -646,7 +760,7 @@ export const App: React.FC = () => {
 
               return (
                 <section
-                  key={slot.slotId}
+                  key={`${dateISO}:${office}:${slot.slotId}`}
                   data-slot-id={slot.slotId}
                   data-anchor={`${slot.slotId}:0:0`}
                   className="scroll-mt-16"
@@ -749,61 +863,114 @@ export const App: React.FC = () => {
 
                   {isCollapsed ? null : slot.type === 'dynamic_psalter' && slot.psalms ? (
                     <div className="space-y-6">
-                      {slot.psalms.map((psalm) => (
-                        <div key={psalm.number}>
-                          <div className="flex items-baseline justify-between mb-2">
-                            <h3 className="text-sm font-semibold m-0">
-                              {psalm.title[primaryLang] ?? `Psalm ${psalm.number}`}
-                            </h3>
-                            {psalm.latin_title && (
-                              <span
-                                className="text-xs italic lang-en"
-                                style={{ color: 'var(--muted)' }}
-                              >
-                                {psalm.latin_title}
-                              </span>
-                            )}
-                          </div>
-                          {psalm.verses.length === 0 ? (
-                            <p className="text-xs" style={{ color: 'var(--muted)' }}>
-                              {primaryLang === 'zh'
-                                ? `（当前示例数据包尚未收录诗篇第 ${psalm.number} 篇全文）`
-                                : `(Psalm ${psalm.number} text not yet populated in this sample datapack)`}
-                            </p>
-                          ) : (
-                            <div className="space-y-2.5">
-                              {psalm.verses.map((v) => {
-                                const enPsalmNode = (
-                                  <span>
-                                    {prefs.showVerseNumbers && <sup className="verse-sup">{v.verse}</sup>}
-                                    {v.en_pointed && prefs.showPointing ? (
-                                      <PointedText text={v.en_pointed} showPointing={true} />
-                                    ) : (
-                                      renderEnText(v.en)
-                                    )}
+                      {prefs.useModernPsalter && slot.psalmSelections
+                        ? slot.psalmSelections.map((sel, sIdx) => {
+                            const ref = psalmSelectionToScriptureRef(sel);
+                            const key = `${slot.slotId}:${ref}`;
+                            const entry = modernPsalmPassages[key];
+                            const fallbackPsalm = slot.psalms?.[sIdx];
+                            return (
+                              <div key={ref}>
+                                <div className="flex items-baseline justify-between mb-2">
+                                  <h3 className="text-sm font-semibold m-0">
+                                    {fallbackPsalm?.title[primaryLang] ?? ref}
+                                  </h3>
+                                  <span
+                                    className="text-[11px] px-1.5 py-0.5 rounded"
+                                    style={{
+                                      backgroundColor: 'var(--surface)',
+                                      color: 'var(--muted)',
+                                      border: '1px solid var(--border)',
+                                    }}
+                                  >
+                                    {(primaryLang === 'zh'
+                                      ? prefs.zhTranslation
+                                      : prefs.enTranslation
+                                    ).toUpperCase()}
                                   </span>
-                                );
-                                const zhPsalmNode = (
-                                  <span>
-                                    {prefs.showVerseNumbers && <sup className="verse-sup">{v.verse}</sup>}
-                                    {v.zh}
+                                </div>
+                                <BilingualBlock
+                                  primaryLang={primaryLang}
+                                  primaryContent={
+                                    <ParagraphScripture
+                                      slotId={`${slot.slotId}_p${sel.number}`}
+                                      passage={entry?.primary ?? null}
+                                      lang={primaryLang}
+                                      showVerseNumbers={prefs.showVerseNumbers}
+                                      loading={loadingModernPsalms}
+                                    />
+                                  }
+                                  secondaryContent={
+                                    entry?.secondary ? (
+                                      <ParagraphScripture
+                                        slotId={`${slot.slotId}_p${sel.number}_sec`}
+                                        passage={entry.secondary}
+                                        lang={secondaryLang}
+                                        showVerseNumbers={prefs.showVerseNumbers}
+                                      />
+                                    ) : null
+                                  }
+                                  forceExpanded={prefs.bilingualInterleavedPsalms}
+                                  anchorId={`${slot.slotId}:${sel.number}:${sel.startVerse ?? 1}`}
+                                />
+                              </div>
+                            );
+                          })
+                        : slot.psalms.map((psalm) => (
+                            <div key={psalm.number}>
+                              <div className="flex items-baseline justify-between mb-2">
+                                <h3 className="text-sm font-semibold m-0">
+                                  {psalm.title[primaryLang] ?? `Psalm ${psalm.number}`}
+                                </h3>
+                                {psalm.latin_title && (
+                                  <span
+                                    className="text-xs italic lang-en"
+                                    style={{ color: 'var(--muted)' }}
+                                  >
+                                    {psalm.latin_title}
                                   </span>
-                                );
-                                return (
-                                  <BilingualBlock
-                                    key={v.verse}
-                                    primaryLang={primaryLang}
-                                    primaryContent={primaryLang === 'zh' ? zhPsalmNode : enPsalmNode}
-                                    secondaryContent={primaryLang === 'zh' ? enPsalmNode : zhPsalmNode}
-                                    forceExpanded={prefs.bilingualInterleavedPsalms}
-                                    anchorId={`${slot.slotId}:${psalm.number}:${v.verse}`}
-                                  />
-                                );
-                              })}
+                                )}
+                              </div>
+                              {psalm.verses.length === 0 ? (
+                                <p className="text-xs" style={{ color: 'var(--muted)' }}>
+                                  {primaryLang === 'zh'
+                                    ? `（当前示例数据包尚未收录诗篇第 ${psalm.number} 篇全文）`
+                                    : `(Psalm ${psalm.number} text not yet populated in this sample datapack)`}
+                                </p>
+                              ) : (
+                                <div className="space-y-2.5">
+                                  {psalm.verses.map((v) => {
+                                    const enPsalmNode = (
+                                      <span>
+                                        {prefs.showVerseNumbers && <sup className="verse-sup">{v.verse}</sup>}
+                                        {v.en_pointed && prefs.showPointing ? (
+                                          <PointedText text={v.en_pointed} showPointing={true} />
+                                        ) : (
+                                          renderEnText(v.en)
+                                        )}
+                                      </span>
+                                    );
+                                    const zhPsalmNode = (
+                                      <span>
+                                        {prefs.showVerseNumbers && <sup className="verse-sup">{v.verse}</sup>}
+                                        {v.zh}
+                                      </span>
+                                    );
+                                    return (
+                                      <BilingualBlock
+                                        key={v.verse}
+                                        primaryLang={primaryLang}
+                                        primaryContent={primaryLang === 'zh' ? zhPsalmNode : enPsalmNode}
+                                        secondaryContent={primaryLang === 'zh' ? enPsalmNode : zhPsalmNode}
+                                        forceExpanded={prefs.bilingualInterleavedPsalms}
+                                        anchorId={`${slot.slotId}:${psalm.number}:${v.verse}`}
+                                      />
+                                    );
+                                  })}
+                                </div>
+                              )}
                             </div>
-                          )}
-                        </div>
-                      ))}
+                          ))}
                     </div>
                   ) : slot.type === 'dynamic_scripture' ? (
                     <BilingualBlock

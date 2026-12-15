@@ -100,9 +100,9 @@ export async function loadActiveDatapackBundle(): Promise<DatapackBundle> {
 }
 
 /**
- * Opens Android SAF document picker for `devotions1662_data.zip`,
- * copies the content:// stream into App private cache, and triggers
- * the Rust 6-step zero-downtime atomic import.
+ * Opens Android SAF document picker for `devotions1662_data.zip` and delegates
+ * streaming copy + 6-step zero-downtime atomic import directly to the Rust backend
+ * (avoiding loading large multi-translation ZIP files into WebView JS RAM).
  */
 export async function pickAndImportDatapack(
   onProgress: (ev: ImportProgressEvent) => void,
@@ -112,8 +112,6 @@ export async function pickAndImportDatapack(
   }
 
   const { open } = await import('@tauri-apps/plugin-dialog');
-  const { readFile, writeFile, BaseDirectory } = await import('@tauri-apps/plugin-fs');
-  const { appCacheDir, join } = await import('@tauri-apps/api/path');
   const { listen } = await import('@tauri-apps/api/event');
 
   const selected = await open({
@@ -130,24 +128,17 @@ export async function pickAndImportDatapack(
     step: 1,
     total_steps: 6,
     code: 'saf_copy',
-    message_zh: '正在从系统文件选择器拷贝数据包至私有缓存…',
-    message_en: 'Copying selected ZIP from Android SAF into app cache…',
+    message_zh: '正在流式拷贝本地数据包至应用私有缓存…',
+    message_en: 'Streaming selected ZIP from Android SAF into app cache…',
   });
-
-  // Stream/copy from content:// URI into private AppCache
-  const bytes = await readFile(selected);
-  const stagingName = 'import_staging.zip';
-  await writeFile(stagingName, bytes, { baseDir: BaseDirectory.AppCache });
-  const cacheBase = await appCacheDir();
-  const stagedPath = await join(cacheBase, stagingName);
 
   const unlisten = await listen<ImportProgressEvent>('datapack-import-progress', (event) => {
     onProgress(event.payload);
   });
 
   try {
-    return await tauriInvoke<ActivePackPointer>('import_datapack_from_cache', {
-      cachedZipPath: stagedPath,
+    return await tauriInvoke<ActivePackPointer>('import_datapack_from_uri', {
+      sourceUri: selected,
     });
   } finally {
     unlisten();

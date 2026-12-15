@@ -5,6 +5,7 @@ import type {
   LiturgicalColor,
   LiturgicalDayInfo,
   OfficeType,
+  PsalmSelection,
 } from '../types/datapack.ts';
 
 // 1662 30-day Psalter course (Day 31 repeats Day 30; February stops at 28/29)
@@ -40,6 +41,29 @@ export const PSALTER_30_DAY: Record<number, { morning: number[]; evening: number
   29: { morning: [139, 140, 141], evening: [142, 143] },
   30: { morning: [144, 145, 146], evening: [147, 148, 149, 150] },
 };
+
+// Traditional 1662 BCP 5-part division of Psalm 119 (Days 24 Evening through 26 Evening)
+export const PSALM_119_DIVISIONS: Record<string, { startVerse: number; endVerse: number }> = {
+  '24:evening': { startVerse: 1, endVerse: 32 },
+  '25:morning': { startVerse: 33, endVerse: 72 },
+  '25:evening': { startVerse: 73, endVerse: 104 },
+  '26:morning': { startVerse: 105, endVerse: 144 },
+  '26:evening': { startVerse: 145, endVerse: 176 },
+};
+
+export function formatPsalmSelection(sel: PsalmSelection): string {
+  if (sel.startVerse != null && sel.endVerse != null) {
+    return `${sel.number}:${sel.startVerse}-${sel.endVerse}`;
+  }
+  return String(sel.number);
+}
+
+export function psalmSelectionToScriptureRef(sel: PsalmSelection): string {
+  if (sel.startVerse != null && sel.endVerse != null) {
+    return `Ps ${sel.number}:${sel.startVerse}-${sel.endVerse}`;
+  }
+  return `Ps ${sel.number}`;
+}
 
 // Six 1662 Major Feasts with Proper Psalms
 export const PROPER_PSALMS: Record<string, { morning: number[]; evening: number[] }> = {
@@ -224,12 +248,92 @@ const ORDINALS_ZH = [
   '第二十', '第二十一', '第二十二', '第二十三', '第二十四', '第二十五', '第二十六', '第二十七',
 ];
 
+interface ResolvedHolyDay {
+  def: HolyDayDef;
+  transferredFrom?: string | null;
+}
+
+/**
+ * Resolves fixed & transferred Holy Days for a given civil year.
+ * Any red-letter/principal Holy Day configured with `on_clash === 'transfer'`
+ * (e.g., Annunciation on Mar 25) that collides with a protected feast/season
+ * (Holy Week through the First Sunday after Easter, Ash Wednesday, Advent 1,
+ * Ascension, Whitsunday, Trinity Sunday, Christmas) is transferred to the first
+ * open weekday following the protected period (for Holy Week/Easter Week:
+ * Monday after the First Sunday after Easter, i.e., Easter + 8 days).
+ */
+function buildYearHolyDaySchedule(
+  year: number,
+  holyDayMap: Map<string, HolyDayDef>,
+  easterOverride?: Date,
+): Map<string, ResolvedHolyDay> {
+  const easter = easterOverride && easterOverride.getUTCFullYear() === year ? easterOverride : computeEaster(year);
+  const advCur = computeAdventSunday(year);
+  const ashWed = addDays(easter, -46);
+  const palmSun = addDays(easter, -7);
+  const easterOctaveEnd = addDays(easter, 7); // First Sunday after Easter (Low Sunday)
+  const ascension = addDays(easter, 39);
+  const whitsunday = addDays(easter, 49);
+  const trinity = addDays(easter, 56);
+  const dec25 = makeUtcDate(year, 12, 25);
+
+  const isProtectedDate = (d: Date, selfId?: string): boolean => {
+    if (d >= palmSun && d <= easterOctaveEnd) return true;
+    if (diffDays(d, ashWed) === 0) return true;
+    if (diffDays(d, ascension) === 0) return true;
+    if (diffDays(d, whitsunday) === 0) return true;
+    if (diffDays(d, trinity) === 0) return true;
+    if (diffDays(d, advCur) === 0) return true;
+    if (diffDays(d, dec25) === 0 && selfId !== 'christmas') return true;
+    return false;
+  };
+
+  const schedule = new Map<string, ResolvedHolyDay>();
+  const toTransfer: Array<{ origDate: Date; def: HolyDayDef }> = [];
+
+  for (const [key, def] of holyDayMap.entries()) {
+    const origDate = makeUtcDate(year, def.month, def.day);
+    if (def.rank !== 'black_letter' && def.on_clash === 'transfer' && isProtectedDate(origDate, def.id)) {
+      toTransfer.push({ origDate, def });
+    } else {
+      schedule.set(key, { def, transferredFrom: null });
+    }
+  }
+
+  for (const { origDate, def } of toTransfer) {
+    let candidate =
+      origDate >= palmSun && origDate <= easterOctaveEnd
+        ? addDays(easter, 8) // Monday after First Sunday after Easter
+        : addDays(origDate, 1);
+
+    // Find first open weekday (not Sunday, not protected, no existing red-letter/principal feast)
+    for (let guard = 0; guard < 30; guard++) {
+      const cKey = `${candidate.getUTCMonth() + 1}-${candidate.getUTCDate()}`;
+      const existing = schedule.get(cKey);
+      const occupied = Boolean(existing && existing.def.rank !== 'black_letter');
+      if (candidate.getUTCDay() !== 0 && !isProtectedDate(candidate) && !occupied) {
+        const origMmDd = `${String(def.month).padStart(2, '0')}-${String(def.day).padStart(2, '0')}`;
+        schedule.set(cKey, { def, transferredFrom: origMmDd });
+        break;
+      }
+      candidate = addDays(candidate, 1);
+    }
+  }
+
+  return schedule;
+}
+
+const WEEKDAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
+
 interface BaseDayClassification {
   season: LiturgicalDayInfo['season'];
   liturgicalColor: LiturgicalColor;
   dayTitle: BilingualString;
   sundayId: string | null;
   holyDay: HolyDayDef | null;
+  movableDayId: string | null;
+  liturgicalDayKey: string;
+  transferredFrom: string | null;
   collectOfTheDay: string;
   seasonalCollects: string[];
   commemorations: string[];
@@ -247,6 +351,8 @@ function classifyBaseDate(d: Date, holyDayMap: Map<string, HolyDayDef>, easterOv
   const m = d.getUTCMonth() + 1;
   const day = d.getUTCDate();
   const dow = d.getUTCDay(); // 0=Sun
+  const dowKey = WEEKDAY_KEYS[dow];
+  const mmdd = `${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
   const isSunday = dow === 0;
   const lastSunday = addDays(d, -dow);
 
@@ -266,11 +372,16 @@ function classifyBaseDate(d: Date, holyDayMap: Map<string, HolyDayDef>, easterOv
   const jan1 = makeUtcDate(y, 1, 1);
   const jan6 = makeUtcDate(y, 1, 6);
 
-  const holyDay = holyDayMap.get(`${m}-${day}`) ?? null;
+  const yearSchedule = buildYearHolyDaySchedule(y, holyDayMap, easterOverride);
+  const resolvedHd = yearSchedule.get(`${m}-${day}`) ?? null;
+  const holyDay = resolvedHd?.def ?? null;
+  const transferredFrom = resolvedHd?.transferredFrom ?? null;
 
   let season: LiturgicalDayInfo['season'] = 'trinity';
   let liturgicalColor: LiturgicalColor = 'green';
   let sundayId: string | null = null;
+  let movableDayId: string | null = null;
+  let liturgicalDayKey: string = mmdd;
   let collectOfTheDay = 'trinity_1';
   let lectionarySundayKey: string | null = null;
   let properPsalmKey: string | null = null;
@@ -281,6 +392,7 @@ function classifyBaseDate(d: Date, holyDayMap: Map<string, HolyDayDef>, easterOv
     liturgicalColor = 'purple';
     const wk = Math.floor(diffDays(d, advCur) / 7) + 1;
     sundayId = `advent_${wk}`;
+    liturgicalDayKey = isSunday ? sundayId : `${sundayId}_${dowKey}`;
     collectOfTheDay = sundayId;
     lectionarySundayKey = isSunday ? sundayId : null;
     dayTitle = isSunday
@@ -289,9 +401,11 @@ function classifyBaseDate(d: Date, holyDayMap: Map<string, HolyDayDef>, easterOv
   } else if (d >= dec25 || d < jan6) {
     season = 'christmas';
     liturgicalColor = 'white';
+    liturgicalDayKey = mmdd;
     if (m === 12 && day === 25) {
       collectOfTheDay = 'christmas';
       properPsalmKey = 'christmas';
+      liturgicalDayKey = 'christmas';
       dayTitle = { en: 'Christmas Day', zh: '圣诞节' };
     } else if (d >= jan1 && d < jan6) {
       collectOfTheDay = 'circumcision';
@@ -309,12 +423,14 @@ function classifyBaseDate(d: Date, holyDayMap: Map<string, HolyDayDef>, easterOv
     const firstSunAfterEpiph = addDays(jan6, 7 - jan6Dow);
     if (d < firstSunAfterEpiph) {
       collectOfTheDay = 'epiphany';
+      liturgicalDayKey = m === 1 && day === 6 ? 'epiphany' : mmdd;
       dayTitle = m === 1 && day === 6
         ? { en: 'The Epiphany', zh: '显现节' }
         : { en: 'Epiphany Octave', zh: '显现期平日' };
     } else {
       const wk = Math.floor(diffDays(d, firstSunAfterEpiph) / 7) + 1;
       sundayId = `epiphany_${wk}`;
+      liturgicalDayKey = isSunday ? sundayId : `${sundayId}_${dowKey}`;
       collectOfTheDay = sundayId;
       lectionarySundayKey = isSunday ? sundayId : null;
       dayTitle = isSunday
@@ -334,16 +450,22 @@ function classifyBaseDate(d: Date, holyDayMap: Map<string, HolyDayDef>, easterOv
       sundayId = 'quinquagesima';
       dayTitle = { en: 'Quinquagesima', zh: '五旬主日' };
     }
+    liturgicalDayKey = isSunday ? sundayId : `${sundayId}_${dowKey}`;
     collectOfTheDay = sundayId;
     lectionarySundayKey = isSunday ? sundayId : null;
   } else if (d >= ashWed && d < easter) {
     season = 'lent';
+    const relEaster = diffDays(d, easter);
     liturgicalColor = diffDays(d, goodFri) === 0 ? 'black' : 'purple';
     if (diffDays(d, ashWed) === 0) {
+      movableDayId = 'ash_wednesday';
+      liturgicalDayKey = 'ash_wednesday';
       collectOfTheDay = 'ash_wednesday';
       properPsalmKey = 'ash_wednesday';
       dayTitle = { en: 'Ash Wednesday', zh: '圣灰星期三' };
     } else if (diffDays(d, goodFri) === 0) {
+      movableDayId = 'good_friday';
+      liturgicalDayKey = 'good_friday';
       collectOfTheDay = 'good_friday';
       properPsalmKey = 'good_friday';
       dayTitle = { en: 'Good Friday', zh: '受难节' };
@@ -351,17 +473,43 @@ function classifyBaseDate(d: Date, holyDayMap: Map<string, HolyDayDef>, easterOv
       sundayId = 'palm_sunday';
       collectOfTheDay = 'palm_sunday';
       lectionarySundayKey = isSunday ? 'palm_sunday' : null;
-      dayTitle = isSunday
-        ? { en: 'Palm Sunday (Sunday Next Before Easter)', zh: '棕枝主日（圣周主日）' }
-        : { en: 'Holy Week', zh: '圣周' };
+      if (isSunday) {
+        liturgicalDayKey = 'palm_sunday';
+        dayTitle = { en: 'Palm Sunday (Sunday Next Before Easter)', zh: '棕枝主日（圣周主日）' };
+      } else if (relEaster === -6) {
+        movableDayId = 'monday_before_easter';
+        liturgicalDayKey = 'holy_week_mon';
+        dayTitle = { en: 'Monday before Easter', zh: '圣周星期一' };
+      } else if (relEaster === -5) {
+        movableDayId = 'tuesday_before_easter';
+        liturgicalDayKey = 'holy_week_tue';
+        dayTitle = { en: 'Tuesday before Easter', zh: '圣周星期二' };
+      } else if (relEaster === -4) {
+        movableDayId = 'wednesday_before_easter';
+        liturgicalDayKey = 'holy_week_wed';
+        dayTitle = { en: 'Wednesday before Easter', zh: '圣周星期三' };
+      } else if (relEaster === -3) {
+        movableDayId = 'thursday_before_easter';
+        liturgicalDayKey = 'maundy_thursday';
+        dayTitle = { en: 'Thursday before Easter (Maundy Thursday)', zh: '圣周星期四（设立圣餐日）' };
+      } else if (relEaster === -1) {
+        movableDayId = 'easter_even';
+        liturgicalDayKey = 'easter_even';
+        dayTitle = { en: 'Easter Even', zh: '圣周星期六（复活前夕）' };
+      } else {
+        liturgicalDayKey = `holy_week_${dowKey}`;
+        dayTitle = { en: 'Holy Week', zh: '圣周' };
+      }
     } else {
       const lent1 = addDays(ashWed, 4);
       if (d < lent1) {
         collectOfTheDay = 'ash_wednesday';
+        liturgicalDayKey = `ash_wednesday_${dowKey}`;
         dayTitle = { en: 'After Ash Wednesday', zh: '圣灰日后平日' };
       } else {
         const wk = Math.floor(diffDays(d, lent1) / 7) + 1;
         sundayId = `lent_${wk}`;
+        liturgicalDayKey = isSunday ? sundayId : `${sundayId}_${dowKey}`;
         collectOfTheDay = sundayId;
         lectionarySundayKey = isSunday ? sundayId : null;
         dayTitle = isSunday
@@ -372,8 +520,10 @@ function classifyBaseDate(d: Date, holyDayMap: Map<string, HolyDayDef>, easterOv
   } else if (d >= easter && d < ascension) {
     season = 'easter';
     liturgicalColor = 'white';
-    if (diffDays(d, easter) === 0) {
+    const relEaster = diffDays(d, easter);
+    if (relEaster === 0) {
       sundayId = 'easter_day';
+      liturgicalDayKey = 'easter_day';
       collectOfTheDay = 'easter_day';
       properPsalmKey = 'easter_day';
       lectionarySundayKey = 'easter_day';
@@ -383,16 +533,30 @@ function classifyBaseDate(d: Date, holyDayMap: Map<string, HolyDayDef>, easterOv
       sundayId = wk === 0 ? 'easter_day' : `easter_${wk}`;
       collectOfTheDay = sundayId;
       lectionarySundayKey = isSunday ? sundayId : null;
-      dayTitle = wk === 0
-        ? { en: 'Easter Week', zh: '复活八日期' }
-        : isSunday
+      if (relEaster === 1) {
+        movableDayId = 'easter_monday';
+        liturgicalDayKey = 'easter_mon';
+        dayTitle = { en: 'Monday in Easter Week', zh: '复活节后星期一' };
+      } else if (relEaster === 2) {
+        movableDayId = 'easter_tuesday';
+        liturgicalDayKey = 'easter_tue';
+        dayTitle = { en: 'Tuesday in Easter Week', zh: '复活节后星期二' };
+      } else if (wk === 0) {
+        liturgicalDayKey = `easter_${dowKey}`;
+        dayTitle = { en: 'Easter Week', zh: '复活八日期' };
+      } else {
+        liturgicalDayKey = isSunday ? sundayId : `${sundayId}_${dowKey}`;
+        dayTitle = isSunday
           ? { en: `${ORDINALS_EN[wk]} Sunday after Easter`, zh: `复活后${ORDINALS_ZH[wk]}主日` }
           : { en: `Eastertide Week ${wk}`, zh: `复活后第${wk}周` };
+      }
     }
   } else if (d >= ascension && d < whitsunday) {
     season = 'ascension';
     liturgicalColor = 'white';
     if (diffDays(d, ascension) === 0) {
+      movableDayId = 'ascension_day';
+      liturgicalDayKey = 'ascension_day';
       collectOfTheDay = 'ascension_day';
       properPsalmKey = 'ascension_day';
       dayTitle = { en: 'Ascension Day', zh: '升天节' };
@@ -400,9 +564,11 @@ function classifyBaseDate(d: Date, holyDayMap: Map<string, HolyDayDef>, easterOv
       const sunAfterAsc = addDays(ascension, 3);
       if (d < sunAfterAsc) {
         collectOfTheDay = 'ascension_day';
+        liturgicalDayKey = `ascension_${dowKey}`;
         dayTitle = { en: 'Ascensiontide', zh: '升天节后平日' };
       } else {
         sundayId = 'sunday_after_ascension';
+        liturgicalDayKey = isSunday ? sundayId : `${sundayId}_${dowKey}`;
         collectOfTheDay = sundayId;
         lectionarySundayKey = isSunday ? sundayId : null;
         dayTitle = { en: 'Sunday after Ascension Day', zh: '升天节后主日' };
@@ -413,19 +579,34 @@ function classifyBaseDate(d: Date, holyDayMap: Map<string, HolyDayDef>, easterOv
     liturgicalColor = 'red';
     sundayId = 'whitsunday';
     collectOfTheDay = 'whitsunday';
-    if (diffDays(d, whitsunday) === 0) {
+    const relWhit = diffDays(d, whitsunday);
+    if (relWhit === 0) {
       properPsalmKey = 'whitsunday';
+      liturgicalDayKey = 'whitsunday';
+    } else if (relWhit === 1) {
+      movableDayId = 'whitsun_monday';
+      liturgicalDayKey = 'whitsun_mon';
+    } else if (relWhit === 2) {
+      movableDayId = 'whitsun_tuesday';
+      liturgicalDayKey = 'whitsun_tue';
+    } else {
+      liturgicalDayKey = `whitsun_${dowKey}`;
     }
     lectionarySundayKey = isSunday ? 'whitsunday' : null;
     dayTitle = isSunday
       ? { en: 'Whitsunday (Pentecost)', zh: '圣灵降临节' }
-      : { en: 'Whitsun Week', zh: '圣灵降临周' };
+      : relWhit === 1
+        ? { en: 'Monday in Whitsun Week', zh: '圣灵降临后星期一' }
+        : relWhit === 2
+          ? { en: 'Tuesday in Whitsun Week', zh: '圣灵降临后星期二' }
+          : { en: 'Whitsun Week', zh: '圣灵降临周' };
   } else {
     season = 'trinity';
     const isTrin = diffDays(d, trinity) === 0;
     liturgicalColor = isTrin ? 'white' : 'green';
     if (isTrin || diffDays(lastSunday, trinity) === 0) {
       sundayId = 'trinity_sunday';
+      liturgicalDayKey = isTrin ? 'trinity_sunday' : `trinity_sunday_${dowKey}`;
       collectOfTheDay = 'trinity_sunday';
       lectionarySundayKey = isSunday ? 'trinity_sunday' : null;
       dayTitle = isTrin
@@ -438,6 +619,7 @@ function classifyBaseDate(d: Date, holyDayMap: Map<string, HolyDayDef>, easterOv
       if (diffDays(lastSunday, sunBeforeAdv) === 0) {
         // Stir-up Sunday ALWAYS uses Trinity 25 collect!
         sundayId = 'sunday_next_before_advent';
+        liturgicalDayKey = isSunday ? sundayId : `${sundayId}_${dowKey}`;
         collectOfTheDay = 'trinity_25';
         lectionarySundayKey = isSunday ? `trinity_${wk}` : null;
         dayTitle = isSunday
@@ -445,6 +627,7 @@ function classifyBaseDate(d: Date, holyDayMap: Map<string, HolyDayDef>, easterOv
           : { en: 'Week Before Advent', zh: '将临期前平日' };
       } else {
         sundayId = `trinity_${wk}`;
+        liturgicalDayKey = isSunday ? sundayId : `${sundayId}_${dowKey}`;
         lectionarySundayKey = isSunday ? sundayId : null;
         if (totalTrinity >= 26 && wk >= 25) {
           // 1662 overflow rubric: borrow unused Epiphany 5/6 collects for Trinity 25/26
@@ -462,7 +645,7 @@ function classifyBaseDate(d: Date, holyDayMap: Map<string, HolyDayDef>, easterOv
     }
   }
 
-  // Occurrence / Clash Precedence with Fixed Holy Days
+  // Occurrence / Clash Precedence with Fixed & Transferred Holy Days
   const commemorations: string[] = [];
   const principalFixedProtected = new Set([
     'easter_day',
@@ -488,7 +671,12 @@ function classifyBaseDate(d: Date, holyDayMap: Map<string, HolyDayDef>, easterOv
       }
       collectOfTheDay = holyDay.collect_id;
       liturgicalColor = holyDay.color;
-      dayTitle = holyDay.name;
+      dayTitle = transferredFrom
+        ? {
+            en: `${holyDay.name.en ?? holyDay.id} (Transferred)`,
+            zh: `${holyDay.name.zh ?? holyDay.name.en ?? holyDay.id}（移日）`,
+          }
+        : holyDay.name;
     }
   }
 
@@ -507,6 +695,9 @@ function classifyBaseDate(d: Date, holyDayMap: Map<string, HolyDayDef>, easterOv
     dayTitle,
     sundayId,
     holyDay,
+    movableDayId,
+    liturgicalDayKey,
+    transferredFrom,
     collectOfTheDay,
     seasonalCollects,
     commemorations,
@@ -560,20 +751,29 @@ export function resolveLiturgicalDay(
     }
   }
 
-  // Psalter pipeline (30-day cycle + 6 Major Feasts proper psalms + Compline)
+  // Psalter pipeline (30-day cycle + 5-part Psalm 119 division + 6 Major Feasts proper psalms + Compline)
   let psalms: number[];
+  let psalmSelections: PsalmSelection[];
   let isProperPsalms = false;
   if (office === 'compline') {
     psalms = [...COMPLINE_PSALMS];
+    psalmSelections = psalms.map((number) => ({ number }));
   } else {
     const officeKey = office === 'morning_prayer' || office === 'family_prayer' ? 'morning' : 'evening';
     const proper = base.properPsalmKey ? PROPER_PSALMS[base.properPsalmKey]?.[officeKey] : undefined;
     if (proper) {
       psalms = [...proper];
+      psalmSelections = psalms.map((number) => ({ number }));
       isProperPsalms = true;
     } else {
       const psDay = Math.min(dayOfMonth, 30);
       psalms = [...PSALTER_30_DAY[psDay][officeKey]];
+      const p119 = PSALM_119_DIVISIONS[`${psDay}:${officeKey}`];
+      psalmSelections = psalms.map((number) =>
+        number === 119 && p119
+          ? { number, startVerse: p119.startVerse, endVerse: p119.endVerse }
+          : { number },
+      );
     }
   }
 
@@ -634,11 +834,15 @@ export function resolveLiturgicalDay(
     sundayId: base.sundayId,
     holyDayId: base.holyDay?.id ?? null,
     holyDayRank: base.holyDay?.rank ?? null,
+    movableDayId: base.movableDayId,
+    liturgicalDayKey: base.liturgicalDayKey,
+    transferredFrom: base.transferredFrom,
     collectOfTheDay,
     seasonalCollects,
     commemorations,
     lectionarySundayKey: base.lectionarySundayKey,
     psalms,
+    psalmSelections,
     isProperPsalms,
     invitatory,
     disabledCanticles,

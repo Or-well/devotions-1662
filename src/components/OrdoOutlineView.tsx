@@ -111,12 +111,32 @@ export const OrdoOutlineView: React.FC<OrdoOutlineViewProps> = ({
                     {slot.scriptureRef}
                   </p>
                 )}
-                {slot.psalmNumbers && (
+                {slot.psalmSelections ? (
                   <p className="font-medium" style={{ color: 'var(--ink)' }}>
                     {primaryLang === 'zh'
-                      ? `诗篇：第 ${slot.psalmNumbers.join('、')} 篇`
-                      : `Psalms: ${slot.psalmNumbers.join(', ')}`}
+                      ? `诗篇：第 ${slot.psalmSelections
+                          .map((s) =>
+                            s.startVerse != null && s.endVerse != null
+                              ? `${s.number}（${s.startVerse}–${s.endVerse}节）`
+                              : String(s.number),
+                          )
+                          .join('、')} 篇`
+                      : `Psalms: ${slot.psalmSelections
+                          .map((s) =>
+                            s.startVerse != null && s.endVerse != null
+                              ? `${s.number}:${s.startVerse}-${s.endVerse}`
+                              : String(s.number),
+                          )
+                          .join(', ')}`}
                   </p>
+                ) : (
+                  slot.psalmNumbers && (
+                    <p className="font-medium" style={{ color: 'var(--ink)' }}>
+                      {primaryLang === 'zh'
+                        ? `诗篇：第 ${slot.psalmNumbers.join('、')} 篇`
+                        : `Psalms: ${slot.psalmNumbers.join(', ')}`}
+                    </p>
+                  )
                 )}
                 {slot.collects && (
                   <div className="space-y-2">

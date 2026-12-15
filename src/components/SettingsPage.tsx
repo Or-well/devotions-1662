@@ -205,6 +205,22 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </div>
             </div>
 
+            <label className="pt-2.5 flex items-center justify-between gap-3 text-xs cursor-pointer" style={{ borderTop: '1px solid var(--border)' }}>
+              <div>
+                <div>{zh ? '日课诗篇改用现代圣经译本' : 'Use Bible Translation for Daily Psalms'}</div>
+                <div className="text-[11px] mt-0.5" style={{ color: 'var(--muted)' }}>
+                  {zh
+                    ? '关闭时严格使用 1662 Coverdale 与黑皮公祷书诗篇（不查圣经库）'
+                    : 'Off by default: uses liturgical 1662 Coverdale & HKSKH Psalter JSON'}
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={prefs.useModernPsalter}
+                onChange={(e) => onUpdatePrefs({ useModernPsalter: e.target.checked })}
+              />
+            </label>
+
             <label className="pt-2.5 flex items-center justify-between text-xs cursor-pointer" style={{ borderTop: '1px solid var(--border)' }}>
               <span>{zh ? '阅读页保持屏幕常亮 (KEEP_SCREEN_ON)' : 'Keep Screen On while reading'}</span>
               <input
