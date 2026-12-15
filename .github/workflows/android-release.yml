@@ -108,7 +108,8 @@ jobs:
       - name: Rename APK & compute SHA-256
         id: artifact
         run: |
-          TAG="${GITHUB_REF_NAME:-dev}"
+          RAW_TAG="${GITHUB_REF_NAME:-dev}"
+          TAG=$(printf '%s' "$RAW_TAG" | tr '/' '-' | sed 's/[^A-Za-z0-9._-]/-/g')
           APK_SRC=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
           if [ -z "$APK_SRC" ]; then
             echo "No APK generated!" >&2
