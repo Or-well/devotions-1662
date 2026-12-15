@@ -77,13 +77,13 @@ export function parseScriptureRef(
       throw new Error(`Unable to parse scripture segment '${part}' in '${ref}'`);
     }
 
-    const startChapter = m[1] ? Number(m[1]) : currentChapter;
+    const startChapter: number | null = m[1] ? Number(m[1]) : currentChapter;
     if (startChapter === null) {
       throw new Error(`Missing chapter context for segment '${part}' in '${ref}'`);
     }
     const startVerse = Number(m[2]);
     const startHalf = (m[3] as 'a' | 'b' | undefined) ?? null;
-    const endChapter = m[4] ? Number(m[4]) : startChapter;
+    const endChapter: number = m[4] ? Number(m[4]) : startChapter;
     const endVerse = m[5] ? Number(m[5]) : startVerse;
     const endHalf = m[5] ? ((m[6] as 'a' | 'b' | undefined) ?? null) : startHalf;
 
