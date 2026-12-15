@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.pyc
+
+# Tauri & Rust
+src-tauri/target/
+src-tauri/gen/android/app/build/
+src-tauri/gen/android/.gradle/
+src-tauri/gen/android/local.properties
+
+# Local private datapacks & copyrighted materials (NEVER commit)
+my-local-datapack/
+devotions1662_data.zip
+*.bible.jsonl
+*.sqlite
+*.db
+*.jks
+*.keystore
+keystore.properties
+
+# Editor & OS
+.DS_Store
+*.swp
+.idea/
+.vscode/

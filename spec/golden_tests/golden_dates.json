@@ -1,0 +1,203 @@
+{
+  "version": "1.0.0",
+  "description": "Golden benchmark dates verified against 1662 BCP (IE) rubrics and 1961 two-year lectionary rules.",
+  "cases": [
+    {
+      "id": "advent_1_2025_year_cycle",
+      "date": "2025-11-30",
+      "office": "morning_prayer",
+      "lectionary": "liturgical_1961",
+      "expected": {
+        "season": "advent",
+        "liturgical_color": "purple",
+        "liturgical_year_1961": 2,
+        "collect_of_the_day": "advent_1",
+        "seasonal_collects": [],
+        "is_litany_day": true,
+        "athanasian_creed": false,
+        "psalms": [144, 145, 146]
+      },
+      "note": "First Sunday of Advent 2025 begins Liturgical Year II (ending in even year 2026); Sunday is a Litany day; Day 30 Morning Psalms."
+    },
+    {
+      "id": "advent_weekday_seasonal_collect",
+      "date": "2025-12-03",
+      "office": "morning_prayer",
+      "lectionary": "civil_1662",
+      "expected": {
+        "season": "advent",
+        "liturgical_color": "purple",
+        "collect_of_the_day": "advent_1",
+        "seasonal_collects": [],
+        "is_litany_day": true,
+        "psalms": [15, 16, 17]
+      },
+      "note": "Wednesday in Advent Week 1: Advent 1 collect is primary (not duplicated in seasonal_collects)."
+    },
+    {
+      "id": "advent_2_weekday_appends_advent_1",
+      "date": "2025-12-10",
+      "office": "morning_prayer",
+      "lectionary": "civil_1662",
+      "expected": {
+        "season": "advent",
+        "liturgical_color": "purple",
+        "collect_of_the_day": "advent_2",
+        "seasonal_collects": ["advent_1"],
+        "is_litany_day": true
+      },
+      "note": "During Advent after Advent 1, the Collect of Advent 1 is repeated daily after the Collect of the Day."
+    },
+    {
+      "id": "ash_wednesday_2026",
+      "date": "2026-02-18",
+      "office": "morning_prayer",
+      "lectionary": "civil_1662",
+      "expected": {
+        "season": "lent",
+        "liturgical_color": "purple",
+        "collect_of_the_day": "ash_wednesday",
+        "seasonal_collects": [],
+        "proper_psalms": [6, 32, 38],
+        "is_litany_day": true
+      },
+      "note": "Ash Wednesday 2026 (Easter 2026 = Apr 5): Proper Psalms 6, 32, 38; Litany Day."
+    },
+    {
+      "id": "lent_weekday_appends_ash_wednesday",
+      "date": "2026-03-04",
+      "office": "morning_prayer",
+      "lectionary": "civil_1662",
+      "expected": {
+        "season": "lent",
+        "liturgical_color": "purple",
+        "collect_of_the_day": "lent_2",
+        "seasonal_collects": ["ash_wednesday"],
+        "is_litany_day": true
+      },
+      "note": "Throughout Lent, Ash Wednesday collect is appended after the Collect of the Day."
+    },
+    {
+      "id": "easter_day_2026",
+      "date": "2026-04-05",
+      "office": "morning_prayer",
+      "lectionary": "civil_1662",
+      "expected": {
+        "season": "easter",
+        "liturgical_color": "white",
+        "collect_of_the_day": "easter_day",
+        "invitatory": "easter_anthems",
+        "athanasian_creed": true,
+        "proper_psalms": [2, 57, 111]
+      },
+      "note": "Easter Day 2026: Easter Anthems replace Venite, Athanasian Creed replaces Apostles' Creed, Proper Psalms 2, 57, 111."
+    },
+    {
+      "id": "day_19_morning_omits_venite",
+      "date": "2026-01-19",
+      "office": "morning_prayer",
+      "lectionary": "civil_1662",
+      "expected": {
+        "invitatory": null,
+        "psalms": [95, 96, 97]
+      },
+      "note": "On the 19th day of every month, Psalm 95 is in the ordinary Morning course so Venite is omitted."
+    },
+    {
+      "id": "day_19_evening_disables_cantate",
+      "date": "2026-01-19",
+      "office": "evening_prayer",
+      "lectionary": "civil_1662",
+      "expected": {
+        "disabled_canticles": ["cantate_domino"],
+        "psalms": [98, 99, 100, 101]
+      },
+      "note": "On the 19th day Evening Prayer, Psalm 98 is in the ordinary course so Cantate Domino is disabled."
+    },
+    {
+      "id": "day_12_evening_disables_deus_misereatur",
+      "date": "2026-01-12",
+      "office": "evening_prayer",
+      "lectionary": "civil_1662",
+      "expected": {
+        "disabled_canticles": ["deus_misereatur"],
+        "psalms": [65, 66, 67]
+      },
+      "note": "On the 12th day Evening Prayer, Psalm 67 is in the ordinary course so Deus Misereatur is disabled."
+    },
+    {
+      "id": "st_john_baptist_forces_jubilate",
+      "date": "2026-06-24",
+      "office": "morning_prayer",
+      "lectionary": "civil_1662",
+      "expected": {
+        "holy_day_id": "st_john_baptist",
+        "athanasian_creed": true,
+        "forced_canticle_2": "jubilate"
+      },
+      "note": "Nativity of St. John Baptist: Athanasian Creed + Jubilate Deo forced because Benedictus is read in the Gospel/Lesson."
+    },
+    {
+      "id": "trinity_26_overflow_2024",
+      "date": "2024-11-24",
+      "office": "morning_prayer",
+      "lectionary": "civil_1662",
+      "expected": {
+        "season": "trinity",
+        "sunday_id": "sunday_next_before_advent",
+        "collect_of_the_day": "trinity_25"
+      },
+      "note": "Easter 2024 = Mar 31 => 26 Sundays after Trinity: Nov 17 is Trinity 25 (borrows Epiphany 6 collect); Nov 24 is Sunday Next Before Advent (Stir-up Sunday) always using Trinity 25 collect."
+    },
+    {
+      "id": "trinity_25_borrows_epiphany_6_2024",
+      "date": "2024-11-17",
+      "office": "morning_prayer",
+      "lectionary": "civil_1662",
+      "expected": {
+        "season": "trinity",
+        "sunday_id": "trinity_25",
+        "collect_of_the_day": "epiphany_6",
+        "lectionary_sunday_key": "trinity_25"
+      },
+      "note": "In a 26-Trinity-Sunday year (2024), the 25th Sunday after Trinity borrows Epiphany 6 collect, while the lectionary reads its own Trinity 25/26 table rather than Epiphany 6."
+    },
+    {
+      "id": "first_evensong_saturday_uses_sunday_collect",
+      "date": "2026-04-11",
+      "office": "evening_prayer",
+      "lectionary": "civil_1662",
+      "expected": {
+        "collect_of_the_day": "easter_1",
+        "is_first_evensong": true
+      },
+      "note": "Saturday evening (Apr 11, 2026) is First Evensong of the 1st Sunday after Easter: uses Easter 1 collect."
+    },
+    {
+      "id": "sample_day_1_half_verse_1961",
+      "date": "2026-03-29",
+      "office": "evening_prayer",
+      "lectionary": "liturgical_1961",
+      "expected": {
+        "season": "lent",
+        "sunday_id": "palm_sunday",
+        "lesson_2_ref": "John 12:20-36a",
+        "has_half_verse": true
+      },
+      "note": "Phase 1 Sample Day 1: Palm Sunday 2026 (1961 Year II) with half-verse boundary John 12:20-36a."
+    },
+    {
+      "id": "sample_day_2_apocrypha_cuv_fallback",
+      "date": "2026-10-28",
+      "office": "morning_prayer",
+      "lectionary": "civil_1662",
+      "expected": {
+        "holy_day_id": "st_simon_and_st_jude",
+        "athanasian_creed": true,
+        "lesson_1_is_apocrypha": true,
+        "cuv_triggers_fallback": true
+      },
+      "note": "Phase 1 Sample Day 2: St. Simon & St. Jude (Oct 28) — 1662 civil lectionary reads Apocrypha (Wis / Sir) triggering CUV fallback badge."
+    }
+  ]
+}

@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://devotions-1662.local/schemas/liturgy.schema.json",
+  "title": "Devotions 1662 Liturgy Bundle Schemas",
+  "$defs": {
+    "bilingual_string": {
+      "type": "object",
+      "properties": {
+        "en": { "type": "string" },
+        "zh": { "type": "string" }
+      },
+      "anyOf": [
+        { "required": ["en"] },
+        { "required": ["zh"] }
+      ],
+      "additionalProperties": false
+    },
+    "versicle_line": {
+      "type": "object",
+      "required": ["speaker", "text"],
+      "properties": {
+        "speaker": { "type": "string", "enum": ["V", "R", "O", "P", "rubric"] },
+        "label": { "$ref": "#/$defs/bilingual_string" },
+        "text": { "$ref": "#/$defs/bilingual_string" }
+      },
+      "additionalProperties": false
+    },
+    "prayer_entry": {
+      "type": "object",
+      "required": ["id", "title"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "$ref": "#/$defs/bilingual_string" },
+        "rubric": { "$ref": "#/$defs/bilingual_string" },
+        "body": { "$ref": "#/$defs/bilingual_string" },
+        "paragraphs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/bilingual_string" }
+        },
+        "lines": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/versicle_line" }
+        },
+        "pointed_en": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "is_full_text": { "type": "boolean" },
+        "category": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "office_slot": {
+      "type": "object",
+      "required": ["slot", "type"],
+      "properties": {
+        "slot": { "type": "string", "minLength": 1 },
+        "type": {
+          "type": "string",
+          "enum": [
+            "dynamic_sentence",
+            "static_prayer",
+            "role_conditional",
+            "versicle_response",
+            "conditional_canticle",
+            "dynamic_psalter",
+            "dynamic_scripture",
+            "canticle_choice",
+            "conditional_prayer",
+            "dynamic_collect",
+            "dynamic_collect_list",
+            "conditional_block",
+            "optional_drawer"
+          ]
+        },
+        "title": { "$ref": "#/$defs/bilingual_string" },
+        "prayer_id": { "type": "string" },
+        "default": { "type": "string" },
+        "zh_variant": { "type": "string" },
+        "priest": { "type": "string" },
+        "lay": { "type": "string" },
+        "options": { "type": "array", "items": { "type": "string" } },
+        "condition": { "type": "string" },
+        "collapsible": { "type": "boolean" },
+        "optional": { "type": "boolean" },
+        "supports_pointing": { "type": "boolean" },
+        "source": { "type": "string" },
+        "lang_only": { "type": "string", "enum": ["en", "zh"] },
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["when"],
+            "properties": {
+              "when": { "type": "string" },
+              "use": { "type": ["string", "null"] },
+              "force": { "type": "string" },
+              "disable": { "type": "array", "items": { "type": "string" } }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "office_flow": {
+      "type": "object",
+      "required": ["morning_prayer", "evening_prayer", "compline", "family_prayer"],
+      "properties": {
+        "morning_prayer": { "type": "array", "items": { "$ref": "#/$defs/office_slot" } },
+        "evening_prayer": { "type": "array", "items": { "$ref": "#/$defs/office_slot" } },
+        "compline": { "type": "array", "items": { "$ref": "#/$defs/office_slot" } },
+        "family_prayer": { "type": "array", "items": { "$ref": "#/$defs/office_slot" } }
+      },
+      "additionalProperties": false
+    },
+    "collect_entry": {
+      "type": "object",
+      "required": ["id", "title", "body"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "$ref": "#/$defs/bilingual_string" },
+        "body": { "$ref": "#/$defs/bilingual_string" },
+        "season": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "psalm_verse": {
+      "type": "object",
+      "required": ["verse", "en", "zh"],
+      "properties": {
+        "verse": { "type": "integer", "minimum": 1 },
+        "en": { "type": "string" },
+        "en_pointed": { "type": "string" },
+        "zh": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "psalm_entry": {
+      "type": "object",
+      "required": ["number", "title", "verses"],
+      "properties": {
+        "number": { "type": "integer", "minimum": 1, "maximum": 150 },
+        "latin_title": { "type": "string" },
+        "title": { "$ref": "#/$defs/bilingual_string" },
+        "verses": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/psalm_verse" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "glossary_entry": {
+      "type": "object",
+      "required": ["term", "definition"],
+      "properties": {
+        "term": { "type": "string", "minLength": 1 },
+        "variants": { "type": "array", "items": { "type": "string" } },
+        "definition": { "$ref": "#/$defs/bilingual_string" },
+        "example": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "holy_day": {
+      "type": "object",
+      "required": ["id", "month", "day", "name", "rank", "color", "collect_id"],
+      "properties": {
+        "id": { "type": "string" },
+        "month": { "type": "integer", "minimum": 1, "maximum": 12 },
+        "day": { "type": "integer", "minimum": 1, "maximum": 31 },
+        "name": { "$ref": "#/$defs/bilingual_string" },
+        "rank": {
+          "type": "string",
+          "enum": ["principal", "red_letter", "black_letter"]
+        },
+        "color": {
+          "type": "string",
+          "enum": ["purple", "white", "red", "green", "black"]
+        },
+        "has_eve": { "type": "boolean", "default": true },
+        "athanasian_creed": { "type": "boolean", "default": false },
+        "collect_id": { "type": "string" },
+        "precedence": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "on_clash": {
+          "type": "string",
+          "enum": ["supersede", "transfer", "commemorate", "omit"],
+          "default": "commemorate"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://devotions-1662.local/schemas/versification.schema.json",
+  "title": "Devotions 1662 Versification and Half-Verse Mapping Schema",
+  "type": "object",
+  "required": ["version", "translations"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "type": "string" },
+    "notes": { "type": "string" },
+    "translations": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "book_chapter_remaps": {
+            "type": "array",
+            "description": "Maps canonical OSIS book/chapter to how the imported source file stores it (e.g. Sus 1 -> Dan 13, Bel 1 -> Dan 14, EpJer 1 -> Bar 6)",
+            "items": {
+              "type": "object",
+              "required": ["from_book", "from_chapter", "to_book", "to_chapter"],
+              "properties": {
+                "from_book": { "type": "string" },
+                "from_chapter": { "type": "integer", "minimum": 1 },
+                "to_book": { "type": "string" },
+                "to_chapter": { "type": "integer", "minimum": 1 },
+                "verse_offset": { "type": "integer", "default": 0 }
+              },
+              "additionalProperties": false
+            }
+          },
+          "verse_ranges": {
+            "type": "array",
+            "description": "Maps verse number offsets within a chapter (e.g. rsv2ce Dan 3:24-30 -> Dan 3:91-97, Sirach/Psalms offsets)",
+            "items": {
+              "type": "object",
+              "required": ["book", "chapter", "from_start", "from_end", "to_start"],
+              "properties": {
+                "book": { "type": "string" },
+                "chapter": { "type": "integer", "minimum": 1 },
+                "from_start": { "type": "integer", "minimum": 1 },
+                "from_end": { "type": "integer", "minimum": 1 },
+                "to_book": { "type": "string" },
+                "to_chapter": { "type": "integer", "minimum": 1 },
+                "to_start": { "type": "integer", "minimum": 1 }
+              },
+              "additionalProperties": false
+            }
+          },
+          "half_verses": {
+            "type": "object",
+            "description": "Keyed by 'Book Chapter:Verse' (e.g. 'John 12:36'). Specifies split point for 'a' (prefix) and 'b' (suffix).",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "char_offset": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Character index (0-based) where part 'b' starts"
+                },
+                "anchor_substring": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Substring marking the exact start of part 'b' (preferred over char_offset when available)"
+                }
+              },
+              "anyOf": [
+                { "required": ["char_offset"] },
+                { "required": ["anchor_substring"] }
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

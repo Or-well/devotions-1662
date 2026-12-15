@@ -1,0 +1,195 @@
+@import "tailwindcss";
+
+:root,
+html[data-theme="sepia"] {
+  --bg: #F3ECD8;
+  --surface: #EAE0C8;
+  --ink: #2C231A;
+  --muted: #756654;
+  --rubric: #8A281E;
+  --border: #DDD1B8;
+  --accent-soft: rgba(138, 40, 30, 0.08);
+  --reader-font-size: 17px;
+}
+
+html[data-theme="light"] {
+  --bg: #FAF8F5;
+  --surface: #F2EFE9;
+  --ink: #1F1D1B;
+  --muted: #6E6860;
+  --rubric: #8E2420;
+  --border: #E5E0D8;
+  --accent-soft: rgba(142, 36, 32, 0.07);
+}
+
+html[data-theme="dark"] {
+  --bg: #121212;
+  --surface: #1C1C1E;
+  --ink: #D6D2C8;
+  --muted: #8E8A82;
+  --rubric: #D46A5E;
+  --border: #2C2C2E;
+  --accent-soft: rgba(212, 106, 94, 0.12);
+}
+
+:root {
+  --lit-purple: #5B3A70;
+  --lit-white: #C5A059;
+  --lit-red: #9E2A2B;
+  --lit-green: #2D6A4F;
+  --lit-black: #2B2B2B;
+  --font-en: 'Crimson Pro', 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  --font-zh: 'Noto Serif CJK SC', 'Source Han Serif SC', 'Songti SC', 'STSong', 'SimSun', Georgia, serif;
+  --font-ui: -apple-system, BlinkMacSystemFont, 'Noto Sans CJK SC', 'PingFang SC', 'Segoe UI', sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  overscroll-behavior-y: none;
+}
+
+/* Differentiated EN / ZH liturgical book typography (Section 7.4) */
+.reader-body {
+  font-size: var(--reader-font-size, 17px);
+}
+
+.lang-en {
+  font-family: var(--font-en);
+  line-height: 1.6;
+  letter-spacing: 0.005em;
+}
+
+.lang-zh {
+  font-family: var(--font-zh);
+  line-height: 1.85;
+  letter-spacing: 0.04em;
+}
+
+.rubric-text {
+  color: var(--rubric);
+  font-style: italic;
+  font-size: 0.88em;
+  line-height: 1.65;
+}
+
+.lang-zh.rubric-text {
+  font-style: normal;
+}
+
+/* Versicle & Response 2-column Flex alignment (Section 7.4) */
+.vr-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35em;
+  margin-bottom: 0.42em;
+}
+
+.vr-label {
+  flex: 0 0 2.2em;
+  color: var(--rubric);
+  font-weight: 600;
+  user-select: none;
+}
+
+.vr-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Scripture verse numbers: 0.72em superscript at 50% opacity */
+.verse-sup {
+  font-size: 0.72em;
+  vertical-align: super;
+  line-height: 0;
+  opacity: 0.5;
+  color: var(--muted);
+  margin-right: 0.22em;
+  font-family: var(--font-ui);
+  font-weight: 500;
+  user-select: none;
+}
+
+/* Bilingual accordion expansion with subtle left vertical bar */
+.bilingual-secondary {
+  margin-top: 0.65em;
+  padding-left: 0.85em;
+  border-left: 2px solid var(--border);
+  color: var(--muted);
+  font-size: 0.94em;
+}
+
+/* IVP Pointed Psalter tokens */
+.pointing-mark {
+  color: var(--rubric);
+  opacity: 0.62;
+  font-weight: 600;
+  font-family: var(--font-ui);
+  font-size: 0.88em;
+}
+
+.pointing-pickup {
+  color: var(--muted);
+  opacity: 0.78;
+  font-family: var(--font-ui);
+  font-size: 0.78em;
+  vertical-align: super;
+  line-height: 0;
+  margin-right: 0.14em;
+}
+
+.nowrap-unit {
+  white-space: nowrap;
+}
+
+/* Glossary archaic word subtle dotted underline (Section 7.3) */
+.glossary-term {
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-decoration-color: color-mix(in srgb, var(--rubric) 48%, transparent);
+  text-underline-offset: 0.22em;
+  cursor: pointer;
+}
+
+/* Smooth top-bar immersive hide/show */
+.topbar-shell {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
+}
+
+.topbar-hidden {
+  transform: translateY(-105%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Bottom sheet drawer animation */
+@keyframes sheetSlideUp {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.drawer-sheet {
+  animation: sheetSlideUp 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}

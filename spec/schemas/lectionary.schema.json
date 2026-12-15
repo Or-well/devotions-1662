@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://devotions-1662.local/schemas/lectionary.schema.json",
+  "title": "Devotions 1662 Lectionary Schema",
+  "type": "object",
+  "required": ["system", "version"],
+  "properties": {
+    "system": {
+      "type": "string",
+      "enum": ["civil_1662", "liturgical_1961"]
+    },
+    "version": {
+      "type": "string"
+    },
+    "civil_days": {
+      "type": "object",
+      "description": "Keyed by MM-DD (e.g. '01-01')",
+      "additionalProperties": { "$ref": "#/$defs/day_lessons" }
+    },
+    "proper_sundays": {
+      "type": "object",
+      "description": "Keyed by liturgical Sunday ID (e.g. 'advent_1', 'trinity_26')",
+      "additionalProperties": { "$ref": "#/$defs/partial_day_lessons" }
+    },
+    "proper_holy_days": {
+      "type": "object",
+      "description": "Keyed by holy day ID (e.g. 'christmas', 'st_john_baptist')",
+      "additionalProperties": { "$ref": "#/$defs/partial_day_lessons" }
+    },
+    "proper_eves": {
+      "type": "object",
+      "description": "Optional proper lessons specifically for First Evensong / Eve",
+      "additionalProperties": { "$ref": "#/$defs/office_lessons" }
+    },
+    "years": {
+      "type": "object",
+      "description": "For 1961 two-year liturgical lectionary (year_1 / year_2)",
+      "properties": {
+        "year_1": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/day_lessons" }
+        },
+        "year_2": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/day_lessons" }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "$defs": {
+    "scripture_ref": {
+      "type": "string",
+      "pattern": "^[1-4]?[A-Za-z]+\\s+[0-9]+(?::[0-9]+[ab]?(?:-[0-9]+(?::[0-9]+)?[ab]?)?)?(?:(?:,|;)\\s*(?:[0-9]+(?::[0-9]+[ab]?)?(?:-[0-9]+(?::[0-9]+)?[ab]?)?|\\[[0-9]+(?::[0-9]+[ab]?)?(?:-[0-9]+(?::[0-9]+)?[ab]?)?\\]))*$",
+      "description": "OSIS-prefixed reading reference supporting whole chapters, cross-chapter ranges, optional bracketed ranges [...], and a/b half-verses (e.g. 'John 12:20-36a', 'Gen 1:1-2:3', 'Wis 1:1-15,[16-2:5]')"
+    },
+    "office_lessons": {
+      "type": "object",
+      "properties": {
+        "lesson_1": { "$ref": "#/$defs/scripture_ref" },
+        "lesson_2": { "$ref": "#/$defs/scripture_ref" }
+      },
+      "additionalProperties": false
+    },
+    "day_lessons": {
+      "type": "object",
+      "required": ["morning", "evening"],
+      "properties": {
+        "morning": {
+          "type": "object",
+          "required": ["lesson_1", "lesson_2"],
+          "properties": {
+            "lesson_1": { "$ref": "#/$defs/scripture_ref" },
+            "lesson_2": { "$ref": "#/$defs/scripture_ref" }
+          },
+          "additionalProperties": false
+        },
+        "evening": {
+          "type": "object",
+          "required": ["lesson_1", "lesson_2"],
+          "properties": {
+            "lesson_1": { "$ref": "#/$defs/scripture_ref" },
+            "lesson_2": { "$ref": "#/$defs/scripture_ref" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "partial_day_lessons": {
+      "type": "object",
+      "properties": {
+        "morning": { "$ref": "#/$defs/office_lessons" },
+        "evening": { "$ref": "#/$defs/office_lessons" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

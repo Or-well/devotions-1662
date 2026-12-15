@@ -1,0 +1,211 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  computeEaster,
+  formatISODate,
+  resolveDefaultOfficeAndDate,
+  resolveLiturgicalDay,
+} from './calendar1662.ts';
+import { lessonContainsLuke1Benedictus, parseScriptureRef, resolveLessons } from './lectionary.ts';
+import { assembleOffice } from './assembler.ts';
+import type { DatapackBundle } from '../types/datapack.ts';
+
+function loadSampleBundle(): DatapackBundle {
+  const root = path.resolve(process.cwd(), 'my-local-datapack/normalized');
+  const read = (rel: string) => JSON.parse(fs.readFileSync(path.join(root, rel), 'utf-8'));
+  return {
+    manifest: read('manifest.json'),
+    officeFlow: read('liturgy/office_flow.json'),
+    prayers: read('liturgy/prayers.json'),
+    collects: read('liturgy/collects.json'),
+    psalter: read('liturgy/psalter.json'),
+    glossary: read('liturgy/glossary.json'),
+    calendar: read('liturgy/1662_calendar.json'),
+    civil1662: read('lectionary/civil_1662.json'),
+    liturgical1961: read('lectionary/liturgical_1961.json'),
+    versification: read('versification.json'),
+  };
+}
+
+describe('1662 Liturgical Calendar Engine', () => {
+  it('computes Gregorian Easter accurately across multiple years', () => {
+    assert.equal(formatISODate(computeEaster(2024)), '2024-03-31');
+    assert.equal(formatISODate(computeEaster(2025)), '2025-04-20');
+    assert.equal(formatISODate(computeEaster(2026)), '2026-04-05');
+    assert.equal(formatISODate(computeEaster(2027)), '2027-03-28');
+  });
+
+  it('passes all spec/golden_tests/golden_dates.json cases', () => {
+    const goldenPath = path.resolve(process.cwd(), 'spec/golden_tests/golden_dates.json');
+    const golden = JSON.parse(fs.readFileSync(goldenPath, 'utf-8'));
+    const bundle = loadSampleBundle();
+
+    for (const c of golden.cases) {
+      const actual = resolveLiturgicalDay(c.date, c.office, bundle.calendar);
+      const exp = c.expected;
+      if ('season' in exp) assert.equal(actual.season, exp.season, `${c.id}: season`);
+      if ('liturgical_color' in exp) assert.equal(actual.liturgicalColor, exp.liturgical_color, `${c.id}: color`);
+      if ('liturgical_year_1961' in exp) assert.equal(actual.liturgicalYear1961, exp.liturgical_year_1961, `${c.id}: year1961`);
+      if ('collect_of_the_day' in exp) assert.equal(actual.collectOfTheDay, exp.collect_of_the_day, `${c.id}: collect`);
+      if ('seasonal_collects' in exp) assert.deepEqual(actual.seasonalCollects, exp.seasonal_collects, `${c.id}: seasonal`);
+      if ('is_litany_day' in exp) assert.equal(actual.isLitanyDay, exp.is_litany_day, `${c.id}: litany`);
+      if ('athanasian_creed' in exp) assert.equal(actual.athanasianCreed, exp.athanasian_creed, `${c.id}: athanasian`);
+      if ('psalms' in exp) assert.deepEqual(actual.psalms, exp.psalms, `${c.id}: psalms`);
+      if ('proper_psalms' in exp) {
+        assert.equal(actual.isProperPsalms, true, `${c.id}: isProperPsalms`);
+        assert.deepEqual(actual.psalms, exp.proper_psalms, `${c.id}: proper_psalms`);
+      }
+      if ('invitatory' in exp) assert.equal(actual.invitatory, exp.invitatory, `${c.id}: invitatory`);
+      if ('disabled_canticles' in exp) assert.deepEqual(actual.disabledCanticles, exp.disabled_canticles, `${c.id}: disabledCanticles`);
+      if ('forced_canticle_2' in exp) assert.equal(actual.forcedCanticle2, exp.forced_canticle_2, `${c.id}: forcedCanticle2`);
+      if ('holy_day_id' in exp) assert.equal(actual.holyDayId, exp.holy_day_id, `${c.id}: holyDayId`);
+      if ('sunday_id' in exp) assert.equal(actual.sundayId, exp.sunday_id, `${c.id}: sundayId`);
+      if ('lectionary_sunday_key' in exp) assert.equal(actual.lectionarySundayKey, exp.lectionary_sunday_key, `${c.id}: lectionarySundayKey`);
+      if ('is_first_evensong' in exp) assert.equal(actual.isFirstEvensong, exp.is_first_evensong, `${c.id}: isFirstEvensong`);
+    }
+  });
+
+  it('handles cross-midnight Compline (00:00–03:59 belongs to yesterday)', () => {
+    const afterMidnight = new Date(2026, 2, 29, 1, 30, 0); // 2026-03-29 01:30 local
+    const res = resolveDefaultOfficeAndDate(afterMidnight);
+    assert.equal(res.office, 'compline');
+    assert.equal(res.dateISO, '2026-03-28');
+    assert.equal(res.isPreviousNightCompline, true);
+
+    const morning = new Date(2026, 2, 29, 7, 15, 0);
+    const resM = resolveDefaultOfficeAndDate(morning);
+    assert.equal(resM.office, 'morning_prayer');
+    assert.equal(resM.dateISO, '2026-03-29');
+    assert.equal(resM.isPreviousNightCompline, false);
+  });
+
+  it('reuses Day 30 psalms on the 31st day of a month', () => {
+    const info = resolveLiturgicalDay('2026-01-31', 'evening_prayer');
+    assert.deepEqual(info.psalms, [147, 148, 149, 150]);
+  });
+});
+
+describe('Dual Lectionary & Scripture Parser', () => {
+  it('parses half-verses, cross-chapter ranges, and optional brackets', () => {
+    const hv = parseScriptureRef('John 12:20-36a');
+    assert.equal(hv.bookId, 'John');
+    assert.equal(hv.segments.length, 1);
+    assert.equal(hv.segments[0].endVerse, 36);
+    assert.equal(hv.segments[0].endHalf, 'a');
+
+    const cross = parseScriptureRef('Gen 1:1-2:3,[2:4-7]', false);
+    assert.equal(cross.segments.length, 1);
+    assert.equal(cross.segments[0].endChapter, 2);
+    assert.equal(cross.segments[0].endVerse, 3);
+
+    const crossInc = parseScriptureRef('Gen 1:1-2:3,[2:4-7]', true);
+    assert.equal(crossInc.segments.length, 2);
+    assert.equal(crossInc.segments[1].optional, true);
+  });
+
+  it('detects Luke 1:39-80 for Benedictus -> Jubilate rubric', () => {
+    assert.equal(lessonContainsLuke1Benedictus('Luke 1:39-80'), true);
+    assert.equal(lessonContainsLuke1Benedictus('Luke 1:57-80'), true);
+    assert.equal(lessonContainsLuke1Benedictus('Luke 1:1-25'), false);
+    assert.equal(lessonContainsLuke1Benedictus('John 12:20-36a'), false);
+  });
+
+  it('resolves 1662 civil lessons independently per lesson and 1961 Year II half-verses', () => {
+    const bundle = loadSampleBundle();
+    const d1 = resolveLiturgicalDay('2026-03-29', 'evening_prayer', bundle.calendar);
+    const l1961 = resolveLessons('2026-03-29', 'evening_prayer', 'liturgical_1961', d1, bundle.civil1662, bundle.liturgical1961);
+    assert.equal(l1961.lesson2, 'John 12:20-36a');
+    assert.equal(l1961.year1961, 2);
+
+    const l1662 = resolveLessons('2026-03-29', 'morning_prayer', 'civil_1662', d1, bundle.civil1662, bundle.liturgical1961);
+    // Proper Sunday overrides lesson_1; lesson_2 falls back independently to civil_days 03-29
+    assert.equal(l1662.lesson1, 'Gen 1:1-5');
+    assert.equal(l1662.lesson2, 'John 12:20-36');
+  });
+});
+
+describe('Declarative Office Assembler', () => {
+  it('switches Lay vs Priest mode for Absolution and Salutation', () => {
+    const bundle = loadSampleBundle();
+    const layOffice = assembleOffice(bundle, {
+      dateISO: '2026-03-29',
+      office: 'morning_prayer',
+      role: 'lay',
+      lectionary: 'liturgical_1961',
+      primaryLang: 'zh',
+    });
+    const absLay = layOffice.slots.find((s) => s.slotId === 'absolution');
+    const salLay = layOffice.slots.find((s) => s.slotId === 'salutation');
+    assert.equal(absLay?.prayer?.id, 'collect_trinity_21_or_omit');
+    assert.equal(salLay?.prayer?.id, 'domine_exaudi');
+
+    const priestOffice = assembleOffice(bundle, {
+      dateISO: '2026-03-29',
+      office: 'morning_prayer',
+      role: 'priest',
+      lectionary: 'liturgical_1961',
+      primaryLang: 'en',
+    });
+    const absPriest = priestOffice.slots.find((s) => s.slotId === 'absolution');
+    const salPriest = priestOffice.slots.find((s) => s.slotId === 'salutation');
+    assert.equal(absPriest?.prayer?.id, 'priest_absolution');
+    assert.equal(salPriest?.prayer?.id, 'dominus_vobiscum');
+  });
+
+  it('deduplicates St. Chrysostom & The Grace on Litany days when Litany has full text', () => {
+    const bundle = loadSampleBundle();
+    // 2026-03-29 is Sunday -> Litany day
+    const litanyDay = assembleOffice(bundle, {
+      dateISO: '2026-03-29',
+      office: 'morning_prayer',
+      role: 'lay',
+      lectionary: 'civil_1662',
+      primaryLang: 'zh',
+    });
+    const ids = litanyDay.slots.map((s) => s.slotId);
+    assert.ok(ids.includes('the_litany'));
+    assert.ok(!ids.includes('prayers_for_state_and_clergy'));
+    assert.ok(!ids.includes('prayer_all_conditions'));
+    assert.ok(!ids.includes('prayer_of_chrysostom'));
+    assert.ok(!ids.includes('the_grace'));
+
+    // 2026-03-30 is Monday -> non-Litany day
+    const nonLitanyDay = assembleOffice(bundle, {
+      dateISO: '2026-03-30',
+      office: 'morning_prayer',
+      role: 'lay',
+      lectionary: 'civil_1662',
+      primaryLang: 'zh',
+    });
+    const idsMon = nonLitanyDay.slots.map((s) => s.slotId);
+    assert.ok(!idsMon.includes('the_litany'));
+    assert.ok(idsMon.includes('prayers_for_state_and_clergy'));
+    assert.ok(idsMon.includes('prayer_of_chrysostom'));
+    assert.ok(idsMon.includes('the_grace'));
+  });
+
+  it('omits Venite on Day 19 Morning and disables Cantate Domino on Day 19 Evening', () => {
+    const bundle = loadSampleBundle();
+    const mp19 = assembleOffice(bundle, {
+      dateISO: '2026-01-19',
+      office: 'morning_prayer',
+      role: 'lay',
+      lectionary: 'civil_1662',
+      primaryLang: 'en',
+    });
+    assert.equal(mp19.slots.find((s) => s.slotId === 'invitatory'), undefined);
+
+    const ep19 = assembleOffice(bundle, {
+      dateISO: '2026-01-19',
+      office: 'evening_prayer',
+      role: 'lay',
+      lectionary: 'civil_1662',
+      primaryLang: 'en',
+    });
+    const c1 = ep19.slots.find((s) => s.slotId === 'canticle_1_ep');
+    const cantate = c1?.canticleOptions?.find((o) => o.id === 'cantate_domino');
+    assert.equal(cantate?.disabled, true);
+  });
+});

@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://devotions-1662.local/schemas/bible_jsonl.schema.json",
+  "title": "Devotions 1662 Bible JSONL Record",
+  "type": "object",
+  "required": ["translation", "book", "chapter", "verse", "text"],
+  "additionalProperties": false,
+  "properties": {
+    "translation": {
+      "type": "string",
+      "pattern": "^[a-z0-9_-]{2,24}$",
+      "description": "Lowercase translation short code, e.g. kjv, nrsvue, rsv2ce, rcuv, cuv"
+    },
+    "book": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 12,
+      "description": "Canonical OSIS book ID matching spec/osis_books.json"
+    },
+    "chapter": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 151
+    },
+    "verse": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 176
+    },
+    "p": {
+      "type": "boolean",
+      "default": false,
+      "description": "True if this verse starts a new natural paragraph"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

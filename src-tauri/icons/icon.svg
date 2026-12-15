@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="leather" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1E1C1A"/>
+      <stop offset="55%" stop-color="#141312"/>
+      <stop offset="100%" stop-color="#0D0C0B"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#D4B773"/>
+      <stop offset="50%" stop-color="#B8964C"/>
+      <stop offset="100%" stop-color="#8C6E32"/>
+    </linearGradient>
+    <linearGradient id="ribbon" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#A62B27"/>
+      <stop offset="100%" stop-color="#761B18"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Matte ink-black Book of Common Prayer leather cover -->
+  <rect width="512" height="512" rx="108" fill="url(#leather)"/>
+
+  <!-- Subtle book spine groove on left -->
+  <line x1="68" y1="36" x2="68" y2="476" stroke="#282522" stroke-width="2" opacity="0.8"/>
+
+  <!-- Crimson bookmark ribbon peeking at bottom right -->
+  <path d="M356 416 L396 416 L396 488 L376 472 L356 488 Z" fill="url(#ribbon)"/>
+
+  <!-- Ultra-thin antique gold double inner frame -->
+  <rect x="44" y="44" width="424" height="424" rx="72" fill="none" stroke="url(#gold)" stroke-width="3.5" opacity="0.9"/>
+  <rect x="58" y="58" width="396" height="396" rx="60" fill="none" stroke="url(#gold)" stroke-width="1.2" opacity="0.45"/>
+
+  <!-- Minimal crimson cross above character -->
+  <g stroke="#9E2A2B" stroke-width="6" stroke-linecap="round">
+    <line x1="256" y1="106" x2="256" y2="152"/>
+    <line x1="238" y1="124" x2="274" y2="124"/>
+  </g>
+
+  <!-- Classical Songti '常' emblem in antique gold -->
+  <text
+    x="256"
+    y="346"
+    text-anchor="middle"
+    fill="url(#gold)"
+    font-family="'Noto Serif CJK SC', 'Songti SC', 'STSong', 'SimSun', Georgia, serif"
+    font-size="210"
+    font-weight="500"
+    letter-spacing="2"
+  >常</text>
+
+  <!-- Subtle 1662 inscription at bottom -->
+  <text
+    x="256"
+    y="422"
+    text-anchor="middle"
+    fill="#B8964C"
+    opacity="0.72"
+    font-family="Georgia, 'Times New Roman', serif"
+    font-size="24"
+    letter-spacing="9"
+  >1662</text>
+</svg>
