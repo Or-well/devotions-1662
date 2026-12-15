@@ -9,7 +9,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test:engine": "node --experimental-strip-types --test src/engine/engine.test.ts src/adapters/bibleRepo.test.ts",
-    "test:ui": "tsx --test src/components/components.test.tsx",
+    "test:ui": "node --import tsx --test src/components/components.test.tsx",
     "test": "pnpm test:engine && pnpm test:ui",
     "tauri": "tauri"
   },

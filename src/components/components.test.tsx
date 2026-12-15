@@ -12,21 +12,22 @@ import { FirstRunImport } from './FirstRunImport.tsx';
 import type { AssembledOffice, GlossaryEntry, ScripturePassage } from '../types/datapack.ts';
 
 describe('PointedText Component & Parser', () => {
-  it('binds preceding marks (| || • *) to preceding word and 3-pickup to following word', () => {
+  it('binds preceding marks (| || • *) to preceding word and § / 3 to following word in exact order', () => {
     const sample = '§ A- | rise, O | Lord : * 3 thou, and the | ark • | of thy || strength.';
     const chunks = parsePointingChunks(sample);
 
     const section = chunks.find((c) => c.kind === 'section');
-    assert.deepEqual(section, { kind: 'section', mark: '§', value: 'A-' });
+    assert.deepEqual(section, { kind: 'section', mark: '§', value: 'A-', trailingMark: '|' });
 
     const pickup = chunks.find((c) => c.kind === 'next_bound');
-    assert.deepEqual(pickup, { kind: 'next_bound', mark: '3', value: 'thou,' });
+    assert.deepEqual(pickup, { kind: 'next_bound', mark: '3', value: 'thou,', trailingMark: undefined });
 
     const html = renderToStaticMarkup(
       React.createElement(PointedText, { text: sample, showPointing: true }),
     );
     assert.ok(html.includes('nowrap-unit'));
     assert.ok(html.includes('pointing-pickup'));
+    assert.ok(html.includes('>§ </span>A-<span class="pointing-mark" aria-hidden="true"> |</span>'));
     assert.ok(html.includes('>3</span>thou,'));
   });
 
