@@ -13,6 +13,7 @@ use zip::ZipArchive;
 pub const CURRENT_SPEC_MAJOR: u64 = 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[allow(dead_code)]
 pub struct ManifestSummary {
     pub spec_version: String,
     pub pack_version: String,

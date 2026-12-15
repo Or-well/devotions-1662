@@ -24,10 +24,48 @@ ANDROID_NS = "http://schemas.android.com/apk/res/android"
 ET.register_namespace("android", ANDROID_NS)
 
 
+def merge_strings_xml(overlay_xml: Path, target_xml: Path) -> None:
+    """Merge <string name="..."> entries from overlay_xml into target_xml, preserving Tauri-generated keys."""
+    if not target_xml.exists():
+        target_xml.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(overlay_xml, target_xml)
+        print(f"[patch_android] Copied {target_xml.name}")
+        return
+
+    overlay_tree = ET.parse(overlay_xml)
+    target_tree = ET.parse(target_xml)
+    target_root = target_tree.getroot()
+    existing = {
+        el.attrib["name"]: el
+        for el in target_root.findall("string")
+        if "name" in el.attrib
+    }
+
+    for src_el in overlay_tree.getroot().findall("string"):
+        name = src_el.attrib.get("name")
+        if not name:
+            continue
+        if name in existing:
+            existing[name].text = src_el.text
+        else:
+            new_el = ET.SubElement(target_root, "string", {"name": name})
+            new_el.text = src_el.text
+
+    ET.indent(target_tree, space="    ")
+    target_tree.write(target_xml, encoding="utf-8", xml_declaration=True)
+    print(f"[patch_android] Merged {overlay_xml.parent.name}/{overlay_xml.name}")
+
+
 def copy_overlays(repo_root: Path, gen_main: Path) -> None:
     overlay_main = repo_root / "src-tauri" / "android-overlays" / "app" / "src" / "main"
+
+    # Merge default strings.xml so any Tauri-generated keys (e.g. main_activity_title) remain intact
+    merge_strings_xml(
+        overlay_main / "res/values/strings.xml",
+        gen_main / "res/values/strings.xml",
+    )
+
     for rel in (
-        Path("res/values/strings.xml"),
         Path("res/values-zh/strings.xml"),
         Path("java/io/github/orwell/devotions1662/MainActivity.kt"),
     ):

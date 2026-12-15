@@ -103,16 +103,7 @@ jobs:
 
       - name: Build Android Release APK (arm64-v8a)
         run: |
-          set -o pipefail
-          if ! pnpm tauri android build --apk --target aarch64 2>&1 | tee /tmp/android_build.log; then
-            CLEAN=$(sed 's/\x1b\[[0-9;]*m//g' /tmp/android_build.log)
-            ERR_LINES=$(printf '%s\n' "$CLEAN" | grep -E "FAILURE:|What went wrong|Caused by:|e: |error:|Exception|> Task .* FAILED" | tail -n 25 | tr '\n' ' ' | sed 's/  */ /g' | tail -c 1500)
-            if [ -z "$ERR_LINES" ]; then
-              ERR_LINES=$(printf '%s\n' "$CLEAN" | tail -n 25 | tr '\n' ' ' | sed 's/  */ /g' | tail -c 1500)
-            fi
-            echo "::error title=Android Build Failure::${ERR_LINES}"
-            exit 1
-          fi
+          pnpm tauri android build --apk --target aarch64
 
       - name: Rename APK & compute SHA-256
         id: artifact

@@ -99,6 +99,7 @@ impl BibleDbState {
         Ok(())
     }
 
+    #[allow(dead_code)]
     pub fn active_path(&self) -> Option<PathBuf> {
         self.inner
             .lock()
